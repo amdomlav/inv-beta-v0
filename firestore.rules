@@ -1,0 +1,164 @@
+rules_version = '2';
+// INV BETA V0 · Reglas de seguridad de Cloud Firestore
+// © 2026 Ángel Manuel Domínguez Lavado. Todos los derechos reservados.
+// Todo el control de acceso está aquí, en el servidor. La app no guarda claves.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // ---- Quién es quién ----
+    function signed() { return request.auth != null; }
+    function perfilPath() { return /databases/$(db)/documents/usuarios/$(request.auth.uid); }
+    function me() { return get(perfilPath()).data; }
+    function activo() { return signed() && exists(perfilPath()) && me().activo == true; }
+    function oficina() { return activo() && me().rol == 'oficina'; }
+    function operario() { return activo() && me().rol == 'operario'; }
+    // Primera cuenta de oficina: se crea en la consola de Authentication con este usuario.
+    function adminInicial() { return signed() && request.auth.token.email == 'oficina@inv-monesterio.local'; }
+    function texto(v, max) { return v is string && v.size() <= max; }
+
+    // ---- Usuarios ----
+    match /usuarios/{uid} {
+      allow read: if (signed() && request.auth.uid == uid) || oficina();
+      // Solicitud de alta: la hace el propio usuario y queda inactiva hasta que la oficina la activa.
+      allow create: if signed() && request.auth.uid == uid && (
+          ( request.resource.data.keys().hasOnly(['nombre', 'inicial', 'rol', 'activo', 'zonas', 'almacenRestringido', 'creadoEn'])
+            && texto(request.resource.data.nombre, 40) && request.resource.data.nombre.size() > 0
+            && texto(request.resource.data.inicial, 3) && request.resource.data.inicial.size() > 0
+            && request.resource.data.rol == 'operario' && request.resource.data.activo == false
+            && request.resource.data.zonas.size() == 0 && request.resource.data.almacenRestringido == false
+            && request.resource.data.creadoEn == request.time )
+          || ( adminInicial() && request.resource.data.rol == 'oficina' && request.resource.data.activo == true ) );
+      allow update: if oficina() && texto(request.resource.data.nombre, 40)
+          && request.resource.data.rol in ['oficina', 'operario']
+          && request.resource.data.activo is bool && request.resource.data.zonas is list
+          // la oficina no puede desactivarse ni quitarse el rol a sí misma
+          && (uid != request.auth.uid || (request.resource.data.activo == true && request.resource.data.rol == 'oficina'));
+      allow delete: if false;
+    }
+
+    // ---- Datos maestros: los lee cualquier usuario activo, solo los cambia la oficina ----
+    match /zonas/{id} { allow read: if activo(); allow write: if oficina(); }
+    match /almacenes/{id} { allow read: if activo(); allow write: if oficina(); }
+    match /config/{id} { allow read: if activo(); allow write: if oficina(); }
+
+    function almacenLibre(aid) {
+      return oficina() || get(/databases/$(db)/documents/almacenes/$(aid)).data.restringido == false
+             || me().almacenRestringido == true;
+    }
+
+    // ---- Fichas de inventario ----
+    function fichaValida(d) {
+      return d.tipo in ['via', 'almacen']
+        && d.cat is string && d.cat.size() <= 4
+        && texto(d.elemento, 120) && d.elemento.size() > 0
+        && d.cantidad is number && d.cantidad >= 0
+        && d.unidad in ['ud', 'm', 'm2', 'kg', 'l']
+        && d.estado in ['bueno', 'regular', 'malo', 'fuera']
+        && texto(d.obs, 1000) && texto(d.direccion, 200)
+        && d.validacion in ['pendiente', 'validado', 'corregir']
+        && (d.tipo == 'almacen' || (d.lat is number && d.lng is number && d.precision is number && d.zona is number))
+        && (d.tipo == 'via' || (d.almacenId is string && texto(d.ubicInterna, 80)));
+    }
+    function inmutables() {
+      return ['codigo', 'tipo', 'creadoPor', 'creadoNombre', 'creadoEn'];
+    }
+    match /fichas/{id} {
+      allow read: if oficina() || (operario() && (
+          resource.data.creadoPor == request.auth.uid
+          || resource.data.tipo == 'almacen'
+          || resource.data.zona in me().zonas));
+      allow create: if activo() && fichaValida(request.resource.data)
+          && request.resource.data.creadoPor == request.auth.uid
+          && request.resource.data.creadoEn == request.time
+          && request.resource.data.validacion == 'pendiente'
+          && request.resource.data.baja == false
+          && (request.resource.data.tipo == 'almacen' || oficina() || request.resource.data.zona in me().zonas)
+          && (request.resource.data.tipo == 'via' || almacenLibre(request.resource.data.almacenId));
+      allow update: if fichaValida(request.resource.data)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(inmutables())
+          && request.resource.data.actualizadoEn == request.time
+          && request.resource.data.actualizadoPor == request.auth.uid
+          && ( oficina()
+               || ( operario() && resource.data.creadoPor == request.auth.uid
+                    && resource.data.validacion in ['pendiente', 'corregir']
+                    && request.resource.data.validacion == 'pendiente'
+                    && !request.resource.data.diff(resource.data).affectedKeys()
+                        .hasAny(['baja', 'stockMin', 'validadoPor', 'validadoEn', 'comentarioOficina', 'movidoPor', 'movidoEn', 'devoluciones'])
+                    && (request.resource.data.tipo == 'almacen' || request.resource.data.zona in me().zonas) ) );
+      allow delete: if false; // nunca se borra: se da de baja
+
+      match /fotos/{fid} {
+        function ficha() { return get(/databases/$(db)/documents/fichas/$(id)).data; }
+        function fichaTras() { return getAfter(/databases/$(db)/documents/fichas/$(id)).data; }
+        allow read: if oficina() || (operario() && (
+            ficha().creadoPor == request.auth.uid || ficha().tipo == 'almacen' || ficha().zona in me().zonas));
+        allow create: if activo() && request.resource.data.keys().hasOnly(['data', 'n'])
+            && request.resource.data.data is string && request.resource.data.data.size() < 700000
+            && request.resource.data.data.matches('^data:image/jpeg;base64,.*')
+            && (oficina() || (fichaTras().creadoPor == request.auth.uid && fichaTras().validacion == 'pendiente'));
+        allow delete: if oficina() || (operario() && ficha().creadoPor == request.auth.uid
+            && ficha().validacion in ['pendiente', 'corregir']);
+        allow update: if false;
+      }
+    }
+
+    // ---- Movimientos de almacén: solo se añaden, nunca se cambian ni se borran ----
+    match /movimientos/{id} {
+      allow read: if activo();
+      allow create: if activo()
+          && request.resource.data.por == request.auth.uid
+          && request.resource.data.en == request.time
+          && request.resource.data.tipo in ['entrada', 'salida', 'ajuste']
+          && request.resource.data.cantidad is number
+          && (request.resource.data.tipo == 'ajuste' || request.resource.data.cantidad > 0)
+          && (request.resource.data.tipo != 'ajuste' || oficina())
+          && request.resource.data.fichaId is string
+          && texto(request.resource.data.motivo, 300)
+          && almacenLibre(request.resource.data.almacenId);
+      allow update, delete: if false;
+    }
+
+    // ---- Parte de trabajo diario ----
+    function semanaPath(uid, semana) { return /databases/$(db)/documents/semanas/$(uid + '_' + semana); }
+    function semanaCerrada(uid, semana) {
+      return exists(semanaPath(uid, semana)) && get(semanaPath(uid, semana)).data.get('vbMonitor', false) == true;
+    }
+    function parteValido(d) {
+      return d.uid == request.auth.uid
+        && d.fecha is string && d.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.semana is string && d.semana.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.zonas is list && d.zonas.size() <= 20
+        && texto(d.uf, 20) && texto(d.tarea, 200) && d.tarea.size() > 0
+        && d.horas is number && d.horas > 0 && d.horas <= 12
+        && d.recursos is list && d.recursos.size() <= 30;
+    }
+    match /partes/{id} {
+      allow read: if oficina() || (activo() && resource.data.uid == request.auth.uid);
+      allow create: if activo() && parteValido(request.resource.data)
+          && !semanaCerrada(request.auth.uid, request.resource.data.semana);
+      allow update: if activo() && resource.data.uid == request.auth.uid && parteValido(request.resource.data)
+          && request.resource.data.semana == resource.data.semana
+          && !semanaCerrada(request.auth.uid, resource.data.semana);
+      allow delete: if activo() && resource.data.uid == request.auth.uid
+          && !semanaCerrada(request.auth.uid, resource.data.semana);
+    }
+
+    // ---- Cierre semanal: observaciones y visto bueno ----
+    match /semanas/{sid} {
+      allow read: if oficina() || (activo() && resource.data.uid == request.auth.uid);
+      allow create: if (activo() && request.resource.data.uid == request.auth.uid
+            && sid == request.auth.uid + '_' + request.resource.data.semana
+            && request.resource.data.keys().hasOnly(['uid', 'semana', 'obsAlumno', 'vbAlumno'])
+            && texto(request.resource.data.obsAlumno, 1000) && request.resource.data.vbAlumno is bool)
+        || (oficina() && sid == request.resource.data.uid + '_' + request.resource.data.semana
+            && request.resource.data.keys().hasOnly(['uid', 'semana', 'obsResponsable', 'vbMonitor', 'vbMonitorEn']));
+      allow update: if (activo() && resource.data.uid == request.auth.uid
+            && resource.data.get('vbMonitor', false) != true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['obsAlumno', 'vbAlumno'])
+            && texto(request.resource.data.obsAlumno, 1000))
+        || (oficina() && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['obsResponsable', 'vbMonitor', 'vbMonitorEn']));
+      allow delete: if false;
+    }
+  }
+}

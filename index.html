@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://api.gbif.org; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#2e7d4f">
+<title>INV Beta V0 · Inventario municipal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<noscript>Esta aplicación necesita JavaScript.</noscript>
+<header class="top">
+  <div class="brand"><span class="dot" aria-hidden="true"></span>INV <span class="muted small">Beta V0</span></div>
+  <span id="sync" class="sync hidden" role="status"><i></i><span></span></span>
+  <div class="who" id="who"></div>
+</header>
+<nav class="tabs hidden" id="tabs" aria-label="Secciones"></nav>
+<main id="app" aria-live="polite"></main>
+<footer id="pie">© 2026 Ángel Manuel Domínguez Lavado. Todos los derechos reservados. Versión de prueba. <a href="LICENSE.md" target="_blank" rel="noopener">Ver la licencia</a> · Mapa © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></footer>
+<div id="toast" role="status"></div>
+
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="data/zonas.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/fichas.js"></script>
+<script src="js/almacen.js"></script>
+<script src="js/parte.js"></script>
+<script src="js/oficina.js"></script>
+<script src="js/exportar.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
