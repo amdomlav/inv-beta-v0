@@ -58,7 +58,7 @@
   };
   I.views.mapa = { render: p => (I.esOficina() ? mapaOficina : I.mapaOperario).render(p), after: p => (I.esOficina() ? mapaOficina : I.mapaOperario).after(p) };
   I.acciones.cargarIniciales = async () => {
-    try { await I.cargarDatosIniciales(); I.toast('Zonas, almacenes y datos del centro cargados'); }
+    try { const n = await I.cargarDatosIniciales(); I.toast(n ? 'Datos iniciales añadidos' : 'Ya estaba todo cargado. No se ha cambiado nada.'); }
     catch (er) { I.toast('Error: ' + (er.code || er.message), 6000); }
   };
 
@@ -213,7 +213,7 @@
           ${[...I.S.almacenes.values()].map(a => `<div class="row" style="justify-content:space-between"><span><b>${I.esc(a.nombre)}</b>${a.restringido ? ' 🔒' : ''}<br><span class="small muted">${I.esc(a.direccion)} · ${a.lat != null ? `punto fijado (${a.lat.toFixed(5)}, ${a.lng.toFixed(5)})` : 'sin punto en el mapa'}</span></span>
             <span class="row"><button type="button" class="btn small" data-act="almPunto" data-v="${a.id}">Fijar en el mapa</button><button type="button" class="btn small ghost" data-act="almEditar" data-v="${a.id}">Editar</button></span></div>`).join('')}
           <button type="button" class="btn ghost" data-act="almEditar" data-v="">+ Añadir almacén</button></div>
-        <div class="card stack"><h2>Datos iniciales</h2><p class="small muted">Vuelve a cargar las 37 zonas, los dos almacenes y los datos del centro. No borra contornos ni fichas.</p>
+        <div class="card stack"><h2>Datos iniciales</h2><p class="small muted">Añade lo que falte de las 37 zonas, los dos almacenes (nave y almacén pequeño) y los datos del centro. No cambia nada de lo que ya hayas escrito o editado.</p>
           <button type="button" class="btn ghost" data-act="cargarIniciales">Cargar datos iniciales</button></div></div>`;
     }
   };

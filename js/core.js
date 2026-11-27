@@ -180,16 +180,19 @@ window.INV = (() => {
   };
 
   /* Carga inicial de zonas, almacenes y datos del centro (solo oficina, una vez) */
+  // Crea solo lo que falta: nunca sobrescribe zonas, almacenes ni datos del centro ya editados por la oficina.
   I.cargarDatosIniciales = async () => {
-    const b = I.db.batch();
-    I.ZONAS0.forEach(z => b.set(I.db.doc(`zonas/${z.c}`), { codigo: z.c, nombre: z.n, superficie: z.s, localizacion: z.l, disperso: !!z.disperso, contorno: null }, { merge: true }));
-    I.ALM0.forEach(a => b.set(I.db.doc(`almacenes/${a.id}`), { nombre: a.n, direccion: a.l, refCatastral: a.rc, restringido: a.restringido, lat: null, lng: null }, { merge: true }));
-    b.set(I.db.doc('config/centro'), {
-      especialidad: 'Instalación y mantenimiento de jardines y zonas verdes',
-      centro: '06/EAL/019/25 – MONESTERIO II – AYUNTAMIENTO DE MONESTERIO',
-      direccion: 'C/ Templarios, 17', localidad: 'Monesterio', provincia: 'Badajoz', monitor: ''
-    }, { merge: true });
-    await b.commit();
+    const [zs, as, cf] = await Promise.all([I.db.collection('zonas').get(), I.db.collection('almacenes').get(), I.db.doc('config/centro').get()]);
+    const hayZ = new Set(zs.docs.map(d => d.id)), hayA = new Set(as.docs.map(d => d.id));
+    const b = I.db.batch(); let n = 0;
+    I.ZONAS0.forEach(z => { if (!hayZ.has(String(z.c))) { n++; b.set(I.db.doc(`zonas/${z.c}`), { codigo: z.c, nombre: z.n, superficie: z.s, localizacion: z.l, disperso: !!z.disperso, contorno: null }); } });
+    I.ALM0.forEach(a => { if (!hayA.has(a.id)) { n++; b.set(I.db.doc(`almacenes/${a.id}`), { nombre: a.n, direccion: a.l, refCatastral: a.rc, restringido: a.restringido, lat: null, lng: null }); } });
+    const c0 = cf.exists ? cf.data() : {};
+    const base = { especialidad: 'Instalación y mantenimiento de jardines y zonas verdes', centro: '06/EAL/019/25 – MONESTERIO II – AYUNTAMIENTO DE MONESTERIO', direccion: 'C/ Templarios, 17', localidad: 'Monesterio', provincia: 'Badajoz', monitor: '' };
+    const falta = {}; Object.keys(base).forEach(k => { if (c0[k] == null || c0[k] === '' && base[k] !== '') falta[k] = base[k]; });
+    if (Object.keys(falta).length) { n++; b.set(I.db.doc('config/centro'), falta, { merge: true }); }
+    if (n) await b.commit();
+    return n;
   };
 
   /* Cerrar sesión borrando lo guardado en el móvil */
