@@ -88,9 +88,14 @@
   };
 
   /* ================= Alta y corrección de fichas ================= */
+  // Ubicación interna del almacén: pasillo, estantería y balda elegidos de listas
+  const ubicPartes = u => { const t = String(u || ''), g = r => (t.match(r) || [])[1] || ''; return { pas: g(/P(\d+)/), est: g(/E(\d+)/), bal: g(/B(\d+)/) }; };
+  const ubicTexto = F => [F.pas && 'P' + F.pas, F.est && 'E' + F.est, F.bal && 'B' + F.bal].filter(Boolean).join(' · ');
+  const opcionesNum = (sel, n, txt) => `<option value="">${txt}</option>` + Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${String(sel) === String(i + 1) ? 'selected' : ''}>${i + 1}</option>`).join('');
   const nuevoFormulario = p => ({
-    id: null, tipo: p.tipo || 'via', cat: '', elemento: '', comun: '', cientifico: '', gbifKey: null,
-    cantidad: 1, unidad: 'ud', estado: '', obs: '', direccion: '',
+    id: null, tipo: p.tipo || 'via', cat: '', elemId: '', otro: false, otroTexto: '',
+    cantidad: 1, unidad: 'ud', estado: '', obs: '', direccion: '', dirPara: '',
+    pas: '', est: '', bal: '',
     zona: (I.perfil.zonas || []).length === 1 ? I.perfil.zonas[0] : '',
     almacenId: p.almacenId || '', ubicInterna: '',
     gps: null, gpsMejor: null, gpsError: '', gpsInicio: Date.now(), manual: false,
@@ -113,9 +118,11 @@
   async function cargarParaEditar(id) {
     const f = I.S.fichas.get(id); if (!f) return;
     Object.assign(I.F, {
-      id, tipo: f.tipo, cat: f.cat, elemento: f.elemento, comun: f.especie?.comun || '', cientifico: f.especie?.cientifico || '', gbifKey: f.especie?.key || null,
-      cantidad: f.cantidad, unidad: f.unidad, estado: f.estado, obs: f.obs || '', direccion: f.direccion || '', zona: f.zona ?? '',
-      almacenId: f.almacenId || '', ubicInterna: f.ubicInterna || '', manual: !!f.manual,
+      id, tipo: f.tipo, cat: f.cat,
+      // Fichas anteriores al catálogo: se tratan como «Otro» con su texto, para que el operario elija el elemento correcto
+      elemId: f.elemId && I.elemento(f.elemId) ? f.elemId : '', otro: !(f.elemId && I.elemento(f.elemId)), otroTexto: f.otro ? (f.otroTexto || f.elemento) : (f.elemId ? '' : f.elemento),
+      cantidad: f.cantidad, unidad: f.unidad, estado: f.estado, obs: f.obs || '', direccion: f.direccion || '', dirPara: f.lat != null ? f.lat + ',' + f.lng : '', zona: f.zona ?? '',
+      almacenId: f.almacenId || '', ...ubicPartes(f.ubicInterna), manual: !!f.manual,
       gps: f.lat != null ? { lat: f.lat, lng: f.lng, precision: f.precision } : null
     });
     I.F.gpsMejor = I.F.gps;
@@ -135,7 +142,8 @@
     const F = I.F, esOfi = I.esOficina();
     const raiz = I.catRaiz(F.cat); const cat = I.CATS.find(k => k.c === raiz);
     const zonasOp = esOfi ? null : (I.perfil.zonas || []);
-    const elementos = [...new Set([...I.S.fichas.values()].map(f => f.elemento))].sort().slice(0, 300);
+    const elems = F.cat.includes('.') ? I.elementosDe(F.cat) : [];
+    const elemSel = !F.otro && F.elemId ? (I.elemento(F.elemId) || {}).elem : null;
     const almacenes = [...I.S.almacenes.values()];
     const chip = (act, val, on, txt) => `<button type="button" class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="${I.esc(val)}">${txt}</button>`;
     return `<form class="stack" id="formFicha" autocomplete="off">
@@ -144,31 +152,31 @@
       ${!F.id ? `<div class="chips">${chip('fTipo', 'via', F.tipo === 'via', 'Vía pública')}${chip('fTipo', 'almacen', F.tipo === 'almacen', 'Almacén')}</div>` : ''}
 
       <div class="card stack"><h2>1. ¿Qué es?</h2>
-        <div class="cats">${I.CATS.map(k => chip('fCat', k.c, raiz === k.c, `${k.c} ${I.esc(k.n)}`)).join('')}</div>
-        ${cat && cat.sub ? `<div class="chips">${cat.sub.map(([c, n]) => chip('fCat', c, F.cat === c, `${c} ${I.esc(n)}`)).join('')}</div>` : ''}
-        <label class="f"><span>Elemento</span><input type="text" name="elemento" maxlength="120" list="dlElem" value="${I.esc(F.elemento)}" placeholder="Por ejemplo: banco de madera, encina, papelera"></label>
-        <datalist id="dlElem">${elementos.map(e => `<option value="${I.esc(e)}">`).join('')}</datalist>
-        ${raiz === '1' ? `<div class="grid2">
-          <label class="f"><span>Nombre común</span><input type="text" name="comun" maxlength="80" value="${I.esc(F.comun)}"></label>
-          <label class="f"><span>Nombre científico</span><input type="text" name="cientifico" maxlength="120" value="${I.esc(F.cientifico)}" placeholder="Escribe 3 letras y elige">
-          <div id="sugGbif" class="chips" style="margin-top:.4rem"></div></label></div>
-          <p class="small muted">Las sugerencias vienen del catálogo GBIF. Si no sabes qué planta es, identifícala antes con Pl@ntNet.</p>` : ''}
+        <div><span class="small muted">Categoría</span><div class="cats">${I.CATS.map(k => chip('fCat', k.c, raiz === k.c, `${k.c} ${I.esc(k.n)}`)).join('')}</div></div>
+        ${cat && cat.sub.length ? `<div><span class="small muted">Subcategoría</span><div class="chips">${cat.sub.map(([c, n]) => chip('fSub', c, F.cat === c, `${c} ${I.esc(n)}`)).join('')}</div></div>` : ''}
+        ${F.cat.includes('.') ? `<div><span class="small muted">Elemento</span><div class="chips elems">${elems.map(e => chip('fElem', e.id, F.elemId === e.id && !F.otro, `${I.esc(e.n)}${e.cientifico ? ` <i class="small">${I.esc(e.cientifico)}</i>` : ''}`)).join('')}${chip('fElem', '__otro', F.otro, 'Otro…')}</div>
+          ${!elems.length ? '<p class="small muted">Esta subcategoría aún no tiene elementos en el catálogo. Elige «Otro» y descríbelo.</p>' : ''}</div>` : ''}
+        ${F.otro ? `<label class="f"><span>Describe el elemento (obligatorio)</span><input type="text" name="otroTexto" maxlength="200" value="${I.esc(F.otroTexto)}" placeholder="${raiz === '1' ? 'Qué planta crees que es y cómo es (hojas, flor, tamaño)' : 'Qué es, material, tamaño…'}"></label>
+          <p class="small muted">El administrador lo revisará y lo añadirá al catálogo para que la próxima vez solo tengas que elegirlo.</p>` : ''}
+        ${elemSel && elemSel.cientifico ? `<p class="small">Más información: <a href="${I.wiki(elemSel.cientifico)}" target="_blank" rel="noopener">Wikipedia</a> · <a href="${I.gbif(elemSel.cientifico, elemSel.key)}" target="_blank" rel="noopener">GBIF</a></p>` : ''}
       </div>
 
       <div class="card stack"><h2>2. ¿Cuántos y cómo está?</h2>
-        <div class="grid2"><label class="f"><span>Cantidad</span><input type="number" name="cantidad" min="0" step="any" inputmode="decimal" value="${I.esc(F.cantidad)}"></label>
-        <div><span class="small muted">Unidad</span><div class="chips">${Object.entries(I.UNIDADES).map(([k, t]) => chip('fUnidad', k, F.unidad === k, t)).join('')}</div></div></div>
+        <div class="grid2"><div><span class="small muted">Cantidad${elemSel ? ` (${I.UNIDADES[F.unidad] || F.unidad})` : ''}</span>
+          <div class="stepper"><button type="button" class="btn" data-act="fMenos" aria-label="Uno menos">−</button><input type="number" name="cantidad" min="0" step="any" inputmode="decimal" value="${I.esc(F.cantidad)}" aria-label="Cantidad"><button type="button" class="btn" data-act="fMas" aria-label="Uno más">+</button></div></div>
+        ${elemSel ? '' : `<div><span class="small muted">Unidad</span><div class="chips">${Object.entries(I.UNIDADES).map(([k, t]) => chip('fUnidad', k, F.unidad === k, t)).join('')}</div></div>`}</div>
         <div><span class="small muted">Estado</span><div class="chips">${Object.entries(I.ESTADOS).map(([k, t]) => chip('fEstado', k, F.estado === k, `<span class="e-${k}">●</span> ${t}`)).join('')}</div></div>
       </div>
 
       ${F.tipo === 'via' ? `<div class="card stack"><h2>3. ¿Dónde está?</h2>
         <div id="gpsBox"></div>
         <label class="f"><span>Zona</span><select name="zona">${I.opcionesZonas(F.zona, zonasOp, 'Elige la zona')}</select></label>
-        <label class="f"><span>Dirección o referencia (opcional)</span><input type="text" name="direccion" maxlength="200" value="${I.esc(F.direccion)}" placeholder="Calle, número o punto de referencia"></label>
+        <div><span class="small muted">Dirección (se rellena sola con la posición)</span><div id="dirBox" class="dir">${F.direccion ? I.esc(F.direccion) : '<span class="muted">Se calculará al tener la posición…</span>'}</div></div>
       </div>` : `<div class="card stack"><h2>3. ¿En qué almacén?</h2>
         <div class="chips">${almacenes.map(a => chip('fAlm', a.id, F.almacenId === a.id, I.esc(a.nombre) + (a.restringido ? ' 🔒' : ''))).join('')}</div>
         ${F.almacenId && I.S.almacenes.get(F.almacenId)?.restringido && !I.esOficina() && !I.perfil.almacenRestringido ? '<div class="note bad">Este almacén es de acceso restringido y no tienes permiso para registrar en él.</div>' : ''}
-        <label class="f"><span>Ubicación dentro del almacén</span><input type="text" name="ubicInterna" maxlength="80" value="${I.esc(F.ubicInterna)}" placeholder="Pasillo, estantería y balda. Ej.: P2 · E3 · B1"></label>
+        <div><span class="small muted">Ubicación dentro del almacén</span><div class="grid3">
+          <select name="pas" aria-label="Pasillo">${opcionesNum(F.pas, 20, 'Pasillo')}</select><select name="est" aria-label="Estantería">${opcionesNum(F.est, 20, 'Estantería')}</select><select name="bal" aria-label="Balda">${opcionesNum(F.bal, 10, 'Balda')}</select></div></div>
       </div>`}
 
       <div class="card stack"><h2>4. Fotos</h2>
@@ -211,6 +219,17 @@
     else html = `<div class="gps"><i></i>${F.gpsError ? I.esc(F.gpsError) : 'Buscando señal GPS…'}</div>`;
     html += `<div class="row"><button type="button" class="btn small" data-act="fMapa">Marcar en el mapa</button>${!F.id || F.manual ? '<button type="button" class="btn small" data-act="fGpsOtra">Volver a medir</button>' : ''}</div>`;
     box.innerHTML = html;
+    pedirDireccion();
+  }
+  // Dirección automática a partir de la posición (se repite solo si el punto se mueve unos 10 m)
+  function pedirDireccion() {
+    const F = I.F, g = F && F.gpsMejor; if (!g || F.tipo !== 'via') return;
+    const clave = g.lat.toFixed(4) + ',' + g.lng.toFixed(4); if (F.dirPara === clave) return;
+    F.dirPara = clave;
+    I.direccionDe(g.lat, g.lng).then(d => {
+      if (I.F !== F || F.dirPara !== clave || !d) return;
+      F.direccion = d; const b = I.$('#dirBox'); if (b) b.textContent = d;
+    });
   }
   I.acciones.fGpsOtra = () => { I.F.manual = false; I.F.gps = null; I.F.gpsMejor = null; arrancarGPS(); pintarGPS(); };
   I.acciones.fMapa = () => {
@@ -236,16 +255,26 @@
   /* --- Botones de elección --- */
   const leerCampos = () => {
     const f = I.$('#formFicha'); if (!f || !I.F) return;
-    ['elemento', 'comun', 'cientifico', 'cantidad', 'direccion', 'ubicInterna', 'obs', 'zona'].forEach(k => { if (f[k]) I.F[k] = f[k].value; });
+    ['otroTexto', 'cantidad', 'pas', 'est', 'bal', 'obs', 'zona'].forEach(k => { if (f[k]) I.F[k] = f[k].value; });
   };
   const elegir = (k, conv = v => v) => el => { leerCampos(); I.F[k] = conv(el.dataset.v); repintar(); };
   I.acciones.fTipo = el => { leerCampos(); I.F.tipo = el.dataset.v; repintar(); if (I.F.tipo === 'via') arrancarGPS(); else pararGPS(); };
   I.acciones.fCat = el => {
-    leerCampos(); const v = el.dataset.v;
-    I.F.cat = v;
-    if (I.catRaiz(v) === '1' && I.F.unidad === 'ud') I.F.unidad = 'ud';
+    leerCampos(); const v = el.dataset.v; if (I.catRaiz(I.F.cat) === v && I.F.cat.includes('.')) return;
+    const cat = I.CATS.find(k => k.c === v);
+    Object.assign(I.F, { cat: cat && cat.sub.length === 1 ? cat.sub[0][0] : v, elemId: '', otro: false });
     repintar();
   };
+  I.acciones.fSub = el => { leerCampos(); if (I.F.cat !== el.dataset.v) Object.assign(I.F, { cat: el.dataset.v, elemId: '', otro: false }); repintar(); };
+  I.acciones.fElem = el => {
+    leerCampos(); const v = el.dataset.v;
+    if (v === '__otro') Object.assign(I.F, { otro: true, elemId: '' });
+    else { const e = (I.elemento(v) || {}).elem; Object.assign(I.F, { otro: false, elemId: v }); if (e && e.unidad) I.F.unidad = e.unidad; }
+    repintar();
+  };
+  const paso = d => { leerCampos(); const u = I.F.unidad; const st = ['kg', 'l', 'm', 'm2'].includes(u) ? (I.num(I.F.cantidad) < 10 ? .5 : 1) : 1; I.F.cantidad = Math.max(0, Math.round((I.num(I.F.cantidad) + d * st) * 100) / 100); const i = I.$('#formFicha [name=cantidad]'); if (i) i.value = I.F.cantidad; };
+  I.acciones.fMas = () => paso(1);
+  I.acciones.fMenos = () => paso(-1);
   I.acciones.fUnidad = elegir('unidad');
   I.acciones.fEstado = elegir('estado');
   I.acciones.fAlm = elegir('almacenId');
@@ -257,12 +286,6 @@
   };
   I.acciones.fBorrarFoto = el => { leerCampos(); const [f] = I.F.fotos.splice(Number(el.dataset.i), 1); if (f && f.existente) I.F.fotosBorrar.push(f.id); repintar(); };
   I.acciones.fCancelar = () => { pararGPS(); I.F = null; I.go('misfichas'); };
-  I.acciones.fSugerencia = el => {
-    leerCampos(); I.F.cientifico = el.dataset.v; I.F.gbifKey = Number(el.dataset.k) || null;
-    if (!I.F.elemento) I.F.elemento = I.F.comun || el.dataset.v;
-    repintar();
-  };
-
   document.addEventListener('change', async e => {
     if (e.target.id !== 'inFoto' || !I.F) return;
     const file = e.target.files && e.target.files[0]; if (!file) return;
@@ -292,16 +315,6 @@
     catch (err) { I.toast(err.message); }
     finally { F.procesando--; if (I.F === F) repintar(); }
   });
-  let tGbif = null;
-  document.addEventListener('input', e => {
-    if (e.target.name !== 'cientifico' || !I.F) return;
-    I.F.gbifKey = null; const q = e.target.value.trim();
-    clearTimeout(tGbif); tGbif = setTimeout(async () => {
-      const box = I.$('#sugGbif'); if (!box) return;
-      const r = await I.gbifSugerir(q);
-      box.innerHTML = r.map(x => `<button type="button" class="chip" data-act="fSugerencia" data-v="${I.esc(x.nombre)}" data-k="${x.key}"><i>${I.esc(x.nombre)}</i>${x.familia ? ` <span class="small muted">${I.esc(x.familia)}</span>` : ''}</button>`).join('');
-    }, 350);
-  });
 
   /* --- Guardar --- */
   document.addEventListener('submit', e => {
@@ -319,8 +332,9 @@
     const F = I.F, err = [];
     const cantidad = I.num(F.cantidad, NaN);
     if (!F.cat) err.push('Elige la categoría.');
-    if ((F.cat === '1' || F.cat === '2')) err.push('Elige también la subcategoría.');
-    if (!F.elemento.trim()) err.push('Escribe qué elemento es.');
+    else if (!F.cat.includes('.')) err.push('Elige también la subcategoría.');
+    if (F.cat.includes('.') && !F.elemId && !F.otro) err.push('Elige el elemento, o «Otro» si no está en la lista.');
+    if (F.otro && F.otroTexto.trim().length < 3) err.push('Has elegido «Otro»: describe el elemento.');
     if (!Number.isFinite(cantidad) || cantidad < 0) err.push('La cantidad no es válida.');
     if (!F.estado) err.push('Elige el estado.');
     if (F.procesando > 0) err.push('Espera un momento: se está protegiendo la foto.');
@@ -343,15 +357,18 @@
     const db = I.db, uid = I.user.uid, FV = I.FV;
     const ref = F.id ? db.doc(`fichas/${F.id}`) : db.collection('fichas').doc();
     const g = F.gpsMejor || {};
+    const el = F.otro ? null : (I.elemento(F.elemId) || {}).elem;
+    if (F.tipo === 'via' && !F.direccion && g.lat != null) F.direccion = await Promise.race([I.direccionDe(g.lat, g.lng), new Promise(r => setTimeout(() => r(''), 2500))]) || '';
     const datos = {
-      tipo: F.tipo, cat: F.cat, elemento: F.elemento.trim().slice(0, 120), cantidad, unidad: F.unidad, estado: F.estado,
+      tipo: F.tipo, cat: F.cat, elemId: el ? F.elemId : '', otro: !el, otroTexto: el ? '' : F.otroTexto.trim().slice(0, 200),
+      elemento: (el ? el.n : 'Otro: ' + F.otroTexto.trim()).slice(0, 120), cantidad, unidad: F.unidad, estado: F.estado,
       obs: F.obs.trim().slice(0, 1000),
       direccion: F.tipo === 'via' ? F.direccion.trim().slice(0, 200) : '',
       zona: F.tipo === 'via' ? Number(F.zona) : null,
       lat: F.tipo === 'via' ? g.lat : null, lng: F.tipo === 'via' ? g.lng : null, precision: F.tipo === 'via' ? g.precision : null,
       manual: F.tipo === 'via' ? !!F.manual : false,
-      almacenId: F.tipo === 'almacen' ? F.almacenId : '', ubicInterna: F.tipo === 'almacen' ? F.ubicInterna.trim().slice(0, 80) : '',
-      especie: I.catRaiz(F.cat) === '1' ? { comun: F.comun.trim().slice(0, 80), cientifico: F.cientifico.trim().slice(0, 120), key: F.gbifKey || null } : null,
+      almacenId: F.tipo === 'almacen' ? F.almacenId : '', ubicInterna: F.tipo === 'almacen' ? ubicTexto(F) : '',
+      especie: el && el.cientifico ? { comun: el.n.slice(0, 80), cientifico: el.cientifico.slice(0, 120), key: el.key || null } : null,
       miniatura: await miniaturaDe(F), nFotos: F.fotos.length,
       validacion: 'pendiente', actualizadoEn: FV.serverTimestamp(), actualizadoPor: uid
     };
@@ -378,6 +395,7 @@
       <div class="fotos" id="detFotos">${f.miniatura ? `<img src="${f.miniatura}" alt="">` : ''}</div>
       <table class="tbl">
         ${fila('Categoría', I.esc(I.catNombre(f.cat)))}
+        ${f.otro && f.otroTexto ? fila('Descripción «Otro»', I.esc(f.otroTexto) + ' <span class="badge b-pendiente">Por catalogar</span>') : ''}
         ${esp ? fila('Especie', `${I.esc(f.especie.comun || '')} <i>${I.esc(f.especie.cientifico)}</i><br><a href="${I.wiki(f.especie.cientifico)}" target="_blank" rel="noopener noreferrer">Wikipedia</a> · <a href="${I.gbif(f.especie.cientifico, f.especie.key)}" target="_blank" rel="noopener noreferrer">GBIF</a>`) : ''}
         ${fila('Cantidad', `${I.fmtNum(I.num(f.cantidad))} ${I.UNIDADES[f.unidad] || ''}`)}
         ${fila('Estado', `<span class="e-${f.estado}">●</span> ${I.ESTADOS[f.estado] || ''}`)}
@@ -404,6 +422,10 @@
       map = I.nuevoMapa(m.querySelector('#detMapa')); map.setView([f.lat, f.lng], 18);
       I.dibujarZonas(map, [f.zona]); mk = L.marker([f.lat, f.lng]).addTo(map);
     }
+    // Fichas guardadas sin conexión (sin dirección): la oficina la completa sola al abrirlas
+    if (esOfi && f.tipo === 'via' && !f.direccion && f.lat != null && !f.baja) I.direccionDe(f.lat, f.lng).then(d => {
+      if (!d) return; I.db.doc(`fichas/${id}`).update({ direccion: d, actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid }).catch(() => {});
+    });
     I.db.collection(`fichas/${id}/fotos`).orderBy('n').get().then(s => {
       const box = m.querySelector('#detFotos'); if (!box || !s.size) return;
       const fotos = s.docs.map(d => d.data().data), ids = s.docs.map(d => d.id), ns = s.docs.map(d => d.data().n);
@@ -454,7 +476,8 @@
       }
       if (d === 'guardarPos' && mk) {
         const p = mk.getLatLng();
-        upd({ lat: +p.lat.toFixed(7), lng: +p.lng.toFixed(7), movidoPor: I.user.uid, movidoEn: I.FV.serverTimestamp() });
+        const dir = await I.direccionDe(p.lat, p.lng);
+        upd({ lat: +p.lat.toFixed(7), lng: +p.lng.toFixed(7), movidoPor: I.user.uid, movidoEn: I.FV.serverTimestamp(), ...(dir ? { direccion: dir } : {}) });
         I.toast('Posición corregida'); return I.cerrarModal();
       }
     });

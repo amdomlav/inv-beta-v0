@@ -36,7 +36,7 @@
 
   const filasFichas = fs => fs.map(f => ({
     Codigo: f.codigo, Tipo: f.tipo === 'via' ? 'Via publica' : 'Almacen', Categoria: I.catRaiz(f.cat), Subcategoria: f.cat.includes('.') ? f.cat : '',
-    CategoriaNombre: I.catNombre(f.cat), Elemento: f.elemento, NombreComun: f.especie?.comun || '', NombreCientifico: f.especie?.cientifico || '',
+    CategoriaNombre: I.catNombre(f.cat), Elemento: f.elemento, ElementoCatalogo: f.elemId && I.elemento(f.elemId) ? 'Sí' : 'No (por catalogar)', DescripcionOtro: f.otro ? (f.otroTexto || '') : '', NombreComun: f.especie?.comun || '', NombreCientifico: f.especie?.cientifico || '',
     EnlaceWikipedia: f.especie?.cientifico ? I.wiki(f.especie.cientifico) : '', EnlaceGBIF: f.especie?.cientifico ? I.gbif(f.especie.cientifico, f.especie.key) : '',
     Cantidad: I.num(f.cantidad), Unidad: f.unidad, Estado: I.ESTADOS[f.estado] || f.estado,
     ZonaCodigo: f.tipo === 'via' ? f.zona : null, ZonaNombre: f.tipo === 'via' ? (I.S.zonas.get(String(f.zona)) || {}).nombre || '' : '',

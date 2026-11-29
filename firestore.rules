@@ -12,28 +12,47 @@ service cloud.firestore {
     function activo() { return signed() && exists(perfilPath()) && me().activo == true; }
     function oficina() { return activo() && me().rol == 'oficina'; }
     function operario() { return activo() && me().rol == 'operario'; }
-    // Primera cuenta de oficina: se crea en la consola de Authentication con este usuario.
-    function adminInicial() { return signed() && request.auth.token.email == 'oficina@inv-monesterio.local'; }
+    function admin() { return activo() && me().rol == 'admin'; }
+    // Primeras cuentas: se crean en la consola de Authentication con estos usuarios. El resto las crea el administrador en la app.
+    function adminInicial() { return signed() && request.auth.token.email == 'admin@inv-monesterio.local'; }
+    function oficinaInicial() { return signed() && request.auth.token.email == 'oficina@inv-monesterio.local'; }
     function texto(v, max) { return v is string && v.size() <= max; }
 
     // ---- Usuarios ----
+    function perfilValido(d) {
+      return d.keys().hasOnly(['nombre', 'inicial', 'usuario', 'rol', 'activo', 'zonas', 'almacenRestringido', 'creadoEn'])
+        && texto(d.nombre, 40) && d.nombre.size() > 0 && texto(d.inicial, 3) && d.inicial.size() > 0
+        && d.rol in ['admin', 'oficina', 'operario'] && d.activo is bool
+        && d.zonas is list && d.zonas.size() <= 10 && d.almacenRestringido is bool;
+    }
     match /usuarios/{uid} {
-      allow read: if (signed() && request.auth.uid == uid) || oficina();
-      // Solicitud de alta: la hace el propio usuario y queda inactiva hasta que la oficina la activa.
-      allow create: if signed() && request.auth.uid == uid && (
-          ( request.resource.data.keys().hasOnly(['nombre', 'inicial', 'rol', 'activo', 'zonas', 'almacenRestringido', 'creadoEn'])
-            && texto(request.resource.data.nombre, 40) && request.resource.data.nombre.size() > 0
-            && texto(request.resource.data.inicial, 3) && request.resource.data.inicial.size() > 0
+      allow read: if (signed() && request.auth.uid == uid) || oficina() || admin();
+      allow create: if perfilValido(request.resource.data) && (
+          // Solicitud de alta del propio usuario: queda inactiva hasta que el administrador la activa.
+          ( signed() && request.auth.uid == uid
             && request.resource.data.rol == 'operario' && request.resource.data.activo == false
             && request.resource.data.zonas.size() == 0 && request.resource.data.almacenRestringido == false
             && request.resource.data.creadoEn == request.time )
-          || ( adminInicial() && request.resource.data.rol == 'oficina' && request.resource.data.activo == true ) );
-      allow update: if oficina() && texto(request.resource.data.nombre, 40)
-          && request.resource.data.rol in ['oficina', 'operario']
-          && request.resource.data.activo is bool && request.resource.data.zonas is list
-          // la oficina no puede desactivarse ni quitarse el rol a sí misma
-          && (uid != request.auth.uid || (request.resource.data.activo == true && request.resource.data.rol == 'oficina'));
+          || ( request.auth.uid == uid && adminInicial() && request.resource.data.rol == 'admin' && request.resource.data.activo == true )
+          || ( request.auth.uid == uid && oficinaInicial() && request.resource.data.rol == 'oficina' && request.resource.data.activo == true )
+          // Cuenta creada por el administrador desde la app
+          || ( admin() && uid != request.auth.uid && texto(request.resource.data.usuario, 30) ) );
+      allow update: if perfilValido(request.resource.data) && (
+          // El administrador gestiona nombre, rol y estado; no puede desactivarse ni quitarse el rol a sí mismo.
+          ( admin() && (uid != request.auth.uid || (request.resource.data.activo == true && request.resource.data.rol == 'admin')) )
+          // La oficina solo asigna zonas y el permiso del almacén restringido a los operarios.
+          || ( oficina() && resource.data.rol == 'operario'
+               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['zonas', 'almacenRestringido']) ) );
       allow delete: if false;
+    }
+
+    // ---- Catálogo de elementos: lo leen todos los usuarios activos, solo lo cambia el administrador ----
+    match /catalogo/{id} {
+      allow read: if activo();
+      allow write: if admin() && id == 'actual'
+          && request.resource.data.keys().hasOnly(['cats', 'version', 'actualizadoEn', 'actualizadoPor'])
+          && request.resource.data.cats is list && request.resource.data.cats.size() <= 60
+          && request.resource.data.actualizadoPor == request.auth.uid && request.resource.data.actualizadoEn == request.time;
     }
 
     // ---- Datos maestros: los lee cualquier usuario activo, solo los cambia la oficina ----
@@ -57,23 +76,33 @@ service cloud.firestore {
         && texto(d.obs, 1000) && texto(d.direccion, 200)
         && d.validacion in ['pendiente', 'validado', 'corregir']
         && (d.tipo == 'almacen' || (d.lat is number && d.lng is number && d.precision is number && d.zona is number))
-        && (d.tipo == 'via' || (d.almacenId is string && texto(d.ubicInterna, 80)));
+        && (d.tipo == 'via' || (d.almacenId is string && texto(d.ubicInterna, 80)))
+        && texto(d.get('elemId', ''), 20) && d.get('otro', false) is bool && texto(d.get('otroTexto', ''), 200);
+    }
+    // Una ficha nueva lleva un elemento del catálogo, o «Otro» con su descripción
+    function clasificada(d) {
+      return d.get('elemId', '').size() > 0 || (d.get('otro', false) == true && d.get('otroTexto', '').size() >= 3);
     }
     function inmutables() {
       return ['codigo', 'tipo', 'creadoPor', 'creadoNombre', 'creadoEn'];
     }
     match /fichas/{id} {
-      allow read: if oficina() || (operario() && (
+      allow read: if oficina() || admin() || (operario() && (
           resource.data.creadoPor == request.auth.uid
           || resource.data.tipo == 'almacen'
           || resource.data.zona in me().zonas));
-      allow create: if activo() && fichaValida(request.resource.data)
+      allow create: if activo() && fichaValida(request.resource.data) && clasificada(request.resource.data)
           && request.resource.data.creadoPor == request.auth.uid
           && request.resource.data.creadoEn == request.time
           && request.resource.data.validacion == 'pendiente'
           && request.resource.data.baja == false
           && (request.resource.data.tipo == 'almacen' || oficina() || request.resource.data.zona in me().zonas)
           && (request.resource.data.tipo == 'via' || almacenLibre(request.resource.data.almacenId));
+      // El administrador solo puede reclasificar (cambiar categoría y elemento), nunca cantidades, estado ni validación.
+      allow update: if admin() && fichaValida(request.resource.data) && clasificada(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['cat', 'elemId', 'otro', 'otroTexto', 'elemento', 'especie', 'reclasificadoPor', 'reclasificadoEn'])
+          && request.resource.data.reclasificadoPor == request.auth.uid && request.resource.data.reclasificadoEn == request.time;
       allow update: if fichaValida(request.resource.data)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(inmutables())
           && request.resource.data.actualizadoEn == request.time
@@ -83,14 +112,14 @@ service cloud.firestore {
                     && resource.data.validacion in ['pendiente', 'corregir']
                     && request.resource.data.validacion == 'pendiente'
                     && !request.resource.data.diff(resource.data).affectedKeys()
-                        .hasAny(['baja', 'stockMin', 'validadoPor', 'validadoEn', 'comentarioOficina', 'movidoPor', 'movidoEn', 'devoluciones'])
+                        .hasAny(['baja', 'stockMin', 'validadoPor', 'validadoEn', 'comentarioOficina', 'movidoPor', 'movidoEn', 'devoluciones', 'reclasificadoPor', 'reclasificadoEn'])
                     && (request.resource.data.tipo == 'almacen' || request.resource.data.zona in me().zonas) ) );
       allow delete: if false; // nunca se borra: se da de baja
 
       match /fotos/{fid} {
         function ficha() { return get(/databases/$(db)/documents/fichas/$(id)).data; }
         function fichaTras() { return getAfter(/databases/$(db)/documents/fichas/$(id)).data; }
-        allow read: if oficina() || (operario() && (
+        allow read: if oficina() || admin() || (operario() && (
             ficha().creadoPor == request.auth.uid || ficha().tipo == 'almacen' || ficha().zona in me().zonas));
         allow create: if activo() && request.resource.data.keys().hasOnly(['data', 'n'])
             && request.resource.data.data is string && request.resource.data.data.size() < 700000

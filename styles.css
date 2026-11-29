@@ -133,3 +133,11 @@ footer{max-width:1200px;margin:1rem auto 2rem;padding:0 1rem;font-size:.8rem;col
 .visor .btn.ghost{color:#fff;border-color:#fff;background:transparent}
 .visor-txt{font-size:.9rem;line-height:1.35}
 .tapar-box canvas{max-height:calc(100vh - 15rem)}
+/* Formulario parametrizado y catálogo */
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.5rem}
+.stepper{display:flex;gap:.4rem;align-items:stretch}
+.stepper input{text-align:center;min-width:0;flex:1}
+.stepper .btn{min-width:3rem;font-size:1.3rem;padding:0 .8rem}
+.dir{padding:.6rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:2.6rem}
+.sub{border-top:1px solid var(--line);padding-top:.5rem}
+.chips.elems .chip{padding:.55rem .8rem}

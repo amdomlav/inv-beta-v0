@@ -17,7 +17,7 @@
       <label class="f"><span>Usuario</span><input type="text" name="u" required autocapitalize="none" autocomplete="username" placeholder="operario01"></label>
       <label class="f"><span>Contraseña</span><input type="password" name="p" required autocomplete="current-password"></label>
       <button class="btn primary block">Entrar</button>
-      <p class="small muted">Las cuentas las entrega la oficina. Esta aplicación solo usa la cámara y la ubicación cuando haces una ficha, y al salir borra sus datos del móvil.</p>
+      <p class="small muted">Las cuentas las entrega el administrador. Esta aplicación solo usa la cámara y la ubicación cuando haces una ficha, y al salir borra sus datos del móvil.</p>
     </form>`);
   document.addEventListener('submit', async e => {
     if (e.target.id === 'formLogin') {
@@ -28,7 +28,9 @@
     if (e.target.id === 'formAlta') {
       e.preventDefault(); const f = e.target;
       const d = { nombre: f.nombre.value.trim().slice(0, 40), inicial: f.inicial.value.trim().replace('.', '').slice(0, 3).toUpperCase(), rol: 'operario', activo: false, zonas: [], almacenRestringido: false, creadoEn: I.FV.serverTimestamp() };
-      if (I.user.email === `oficina@${I.CFG.dominioUsuarios}`) Object.assign(d, { rol: 'oficina', activo: true });
+      // Primera cuenta de administrador (se crea en la consola de Firebase). El resto de cuentas las crea el administrador desde la app.
+      if (I.user.email === `admin@${I.CFG.dominioUsuarios}`) Object.assign(d, { rol: 'admin', activo: true });
+      else if (I.user.email === `oficina@${I.CFG.dominioUsuarios}`) Object.assign(d, { rol: 'oficina', activo: true });
       try { await I.db.doc(`usuarios/${I.user.uid}`).set(d); } catch (er) { I.toast('No se ha podido enviar: ' + (er.code || er.message), 6000); }
     }
   });
@@ -37,9 +39,9 @@
       <h1>Primera vez</h1><p>Escribe tu nombre y la inicial de tu primer apellido. Es el único dato personal que guarda la aplicación.</p>
       <label class="f"><span>Nombre</span><input type="text" name="nombre" required maxlength="40" autocomplete="off"></label>
       <label class="f"><span>Inicial del apellido</span><input type="text" name="inicial" required maxlength="2" autocomplete="off" style="max-width:6rem"></label>
-      <button class="btn primary block">Enviar a la oficina</button>
+      <button class="btn primary block">Enviar</button>
       <button type="button" class="btn ghost block" data-act="salir">Salir</button></form>`);
-  const espera = () => pantalla(`<div class="login card stack"><h1>Cuenta pendiente</h1><p>Hola, ${I.esc(I.perfil.nombre)}. La oficina tiene que activar tu cuenta y asignarte tus zonas. Esta pantalla cambiará sola cuando lo haga.</p>
+  const espera = () => pantalla(`<div class="login card stack"><h1>Cuenta pendiente</h1><p>Hola, ${I.esc(I.perfil.nombre)}. El administrador tiene que activar tu cuenta y la oficina asignarte tus zonas. Esta pantalla cambiará sola cuando lo haga.</p>
       <button type="button" class="btn ghost block" data-act="salir">Salir</button></div>`);
 
   let perfilUnsub = null, arrancado = false;
@@ -58,7 +60,7 @@
       const cambio = !antes || antes.rol !== I.perfil.rol || JSON.stringify(antes.zonas || []) !== JSON.stringify(I.perfil.zonas || []) || antes.activo !== I.perfil.activo;
       if (!arrancado || cambio) {
         arrancado = true; I.suscribir();
-        if (!antes || antes.rol !== I.perfil.rol || !antes.activo) I.go(I.esOficina() ? 'mapa' : 'inicio'); else I.render(true);
+        if (!antes || antes.rol !== I.perfil.rol || !antes.activo) I.go(I.esAdmin() ? 'cuentas' : I.esOficina() ? 'mapa' : 'inicio'); else I.render(true);
       }
     }, er => { console.error(er); login('No se puede leer tu perfil: ' + (er.code || er.message)); });
   });

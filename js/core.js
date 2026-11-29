@@ -4,11 +4,11 @@
 window.INV = (() => {
   const CFG = window.INV_CONFIG || {};
   const I = {
-    CFG, CATS: window.INV_CATEGORIAS, UFS: window.INV_UF, ZONAS0: window.INV_ZONAS, ALM0: window.INV_ALMACENES,
+    CFG, UFS: window.INV_UF, ZONAS0: window.INV_ZONAS, ALM0: window.INV_ALMACENES,
     fb: null, auth: null, db: null,
     user: null, perfil: null,
     S: { zonas: new Map(), almacenes: new Map(), fichas: new Map(), movimientos: [], partes: [], semanas: new Map(),
-         usuarios: new Map(), config: {}, pendientes: 0, online: navigator.onLine },
+         usuarios: new Map(), config: {}, catalogo: null, pendientes: 0, online: navigator.onLine },
     subs: [], view: null, params: {}, maps: []
   };
 
@@ -47,6 +47,43 @@ window.INV = (() => {
   I.VALID = { pendiente: 'Pendiente', validado: 'Validado', corregir: 'A corregir' };
   I.UNIDADES = { ud: 'ud', m: 'm', m2: 'm²', kg: 'kg', l: 'l' };
   I.esOficina = () => I.perfil?.rol === 'oficina';
+  I.esAdmin = () => I.perfil?.rol === 'admin';
+  I.ROLES = { admin: 'Administrador', oficina: 'Oficina', operario: 'Operario' };
+
+  /* ---------- Catálogo: categoría → subcategoría → elemento (lo mantiene el administrador) ---------- */
+  // Catálogo inicial: las 9 categorías del informe AGAO0208. Las que no tenían subcategorías empiezan con «General».
+  I.catalogoInicial = () => ({
+    cats: window.INV_CATEGORIAS.map(k => ({ c: k.c, n: k.n, baja: false,
+      subs: (k.sub || [[k.c + '.1', 'General']]).map(([c, n]) => ({ c, n, baja: false, elems: [] })) }))
+  });
+  const catActual = () => I.S.catalogo || I.catalogoInicial();
+  // Lista plana compatible con el resto de la app: [{c, n, sub:[[c, n]]}]
+  Object.defineProperty(I, 'CATS', { get: () => catActual().cats.filter(k => !k.baja).map(k => ({ c: k.c, n: k.n, sub: k.subs.filter(s => !s.baja).map(s => [s.c, s.n]) })) });
+  I.catNodo = c => { for (const k of catActual().cats) { if (k.c === c) return { cat: k }; for (const s of k.subs) if (s.c === c) return { cat: k, sub: s }; } return null; };
+  I.elementosDe = subC => { const n = I.catNodo(subC); return n && n.sub ? n.sub.elems.filter(e => !e.baja) : []; };
+  I.elemento = id => { if (!id) return null; for (const k of catActual().cats) for (const s of k.subs) { const e = s.elems.find(x => x.id === id); if (e) return { cat: k, sub: s, elem: e }; } return null; };
+  I.nuevoId = () => Math.random().toString(36).slice(2, 10);
+
+  /* ---------- Dirección a partir de las coordenadas (geocodificación inversa) ---------- */
+  // Primero CartoCiudad (IGN, Ministerio de Transportes); si falla, Nominatim (OpenStreetMap). Solo se envían las coordenadas del objeto.
+  const cacheDir = new Map();
+  I.direccionDe = async (lat, lng) => {
+    if (!navigator.onLine || lat == null) return '';
+    const k = lat.toFixed(5) + ',' + lng.toFixed(5); if (cacheDir.has(k)) return cacheDir.get(k);
+    const opt = { referrerPolicy: 'no-referrer', credentials: 'omit' };
+    const conTiempo = (u, ms = 6000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(u, { ...opt, signal: c.signal }).finally(() => clearTimeout(t)); };
+    let dir = '';
+    try {
+      const r = await conTiempo(`https://www.cartociudad.es/geocoder/api/geocoder/reverseGeocode?lon=${lng}&lat=${lat}`);
+      if (r.ok) { const j = await r.json(); if (j && j.address) dir = [[j.tip_via, j.address].filter(Boolean).join(' '), j.portalNumber ? String(j.portalNumber) : '', j.muni].filter(Boolean).join(', '); }
+    } catch (e) {}
+    if (!dir) try {
+      const r = await conTiempo(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=es`);
+      if (r.ok) { const j = await r.json(), a = j.address || {}; dir = [a.road || a.pedestrian || a.footway || a.path || a.square || a.park || '', a.house_number || '', a.town || a.village || a.city || ''].filter(Boolean).join(', '); }
+    } catch (e) {}
+    dir = dir.slice(0, 200); if (dir) cacheDir.set(k, dir);
+    return dir;
+  };
 
   /* Enlaces de botánica */
   I.wiki = nombre => `https://es.wikipedia.org/wiki/Especial:Buscar?search=${encodeURIComponent(nombre)}&go=Ir`;
@@ -153,16 +190,19 @@ window.INV = (() => {
 
   I.suscribir = () => {
     I.parar(); pend.clear(); I.S.pendientes = 0;
-    const db = I.db, uid = I.user.uid, ofi = I.esOficina();
+    const db = I.db, uid = I.user.uid, ofi = I.esOficina() || I.esAdmin();
     escuchar(db.collection('zonas'), 'zonas', s => aMapa(I.S.zonas, s));
     escuchar(db.collection('almacenes'), 'almacenes', s => aMapa(I.S.almacenes, s));
     I.subs.push(db.doc('config/centro').onSnapshot(d => { I.S.config = d.exists ? d.data() : {}; actualizar(); }, () => {}));
+    I.subs.push(db.doc('catalogo/actual').onSnapshot(d => { I.S.catalogo = d.exists ? d.data() : null; actualizar(); }, () => {}));
     escuchar(db.collection('movimientos'), 'movimientos', s => { I.S.movimientos = s.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) })); });
     if (ofi) {
       escuchar(db.collection('usuarios'), 'usuarios', s => aMapa(I.S.usuarios, s));
       escuchar(db.collection('fichas'), 'fichas', s => aMapa(I.S.fichas, s));
-      escuchar(db.collection('partes'), 'partes', s => { I.S.partes = s.docs.map(d => ({ id: d.id, ...d.data() })); });
-      escuchar(db.collection('semanas'), 'semanas', s => aMapa(I.S.semanas, s));
+      if (I.esOficina()) {
+        escuchar(db.collection('partes'), 'partes', s => { I.S.partes = s.docs.map(d => ({ id: d.id, ...d.data() })); });
+        escuchar(db.collection('semanas'), 'semanas', s => aMapa(I.S.semanas, s));
+      }
     } else {
       // Un operario solo recibe sus fichas, las de sus zonas y las del almacén (lo mismo que permiten las reglas).
       const partes = { mias: new Map(), alm: new Map() };

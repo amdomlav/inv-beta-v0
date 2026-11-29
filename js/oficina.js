@@ -158,43 +158,33 @@
   };
 
   /* ---------- Usuarios ---------- */
+  // La oficina solo asigna zonas y el permiso del almacén restringido. Las cuentas las crea y activa el administrador.
   I.views.usuarios = {
     render() {
-      const us = [...I.S.usuarios.values()].sort((a, b) => (a.activo - b.activo) || a.nombre.localeCompare(b.nombre));
-      const sol = us.filter(u => !u.activo);
-      return `<div class="stack"><h1>Usuarios</h1>
-        <details class="card"><summary><b>Cómo dar de alta a un operario</b></summary><ol class="small">
-          <li>En la consola de Firebase, Authentication → Usuarios → «Añadir usuario», crea la cuenta con un usuario genérico, por ejemplo <code>operario01@${I.esc(I.CFG.dominioUsuarios)}</code>, y una contraseña provisional.</li>
-          <li>Entrégale al alumno su usuario (<code>operario01</code>) y la contraseña.</li>
-          <li>Al entrar por primera vez, la app le pide su nombre y la inicial del apellido. Su solicitud aparece aquí.</li>
-          <li>Actívala y asígnale sus zonas.</li></ol>
-          <p class="small muted">No uses correos ni teléfonos personales. Para dar de baja a alguien, desactívalo aquí y deshabilita su cuenta en la consola.</p></details>
-        ${sol.length ? `<div class="card stack"><h2>Solicitudes de alta (${sol.length})</h2>${sol.map(u => `<div class="row" style="justify-content:space-between"><span><b>${I.esc(u.nombre)} ${I.esc(u.inicial)}.</b> <span class="small muted">${I.fmtFechaHora(u.creadoEn)}</span></span><button type="button" class="btn primary small" data-act="editarUsuario" data-v="${u.id}">Revisar y activar</button></div>`).join('')}</div>` : ''}
-        <div class="card scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Rol</th><th>Estado</th><th>Zonas</th><th>Almacén restringido</th><th></th></tr></thead><tbody>
-        ${us.filter(u => u.activo).map(u => `<tr><td><b>${I.esc(u.nombre)} ${I.esc(u.inicial)}.</b></td><td>${u.rol === 'oficina' ? 'Oficina' : 'Operario'}</td><td>Activo</td><td class="small">${(u.zonas || []).sort((a, b) => a - b).join(', ') || '—'}</td><td>${u.almacenRestringido ? 'Sí' : 'No'}</td><td><button type="button" class="btn small" data-act="editarUsuario" data-v="${u.id}">Editar</button></td></tr>`).join('')}
+      const us = [...I.S.usuarios.values()].filter(u => (u.rol || 'operario') === 'operario').sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre));
+      const pend = us.filter(u => !u.activo);
+      return `<div class="stack"><h1>Operarios</h1>
+        <p class="small muted">Aquí asignas a cada operario sus zonas y si puede registrar en el almacén restringido. Las cuentas nuevas, las activaciones y las bajas las gestiona el administrador.</p>
+        ${pend.length ? `<div class="note">Pendientes de activar por el administrador: ${pend.map(u => `${I.esc(u.nombre)} ${I.esc(u.inicial)}.`).join(', ')}.</div>` : ''}
+        <div class="card scroll"><table class="tbl"><thead><tr><th>Nombre</th><th>Zonas</th><th>Almacén restringido</th><th></th></tr></thead><tbody>
+        ${us.filter(u => u.activo).map(u => `<tr><td><b>${I.esc(u.nombre)} ${I.esc(u.inicial)}.</b></td><td class="small">${(u.zonas || []).slice().sort((a, b) => a - b).join(', ') || '—'}</td><td>${u.almacenRestringido ? 'Sí' : 'No'}</td><td><button type="button" class="btn small" data-act="editarUsuario" data-v="${u.id}">Asignar</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aún no hay operarios activos.</td></tr>'}
         </tbody></table></div></div>`;
     }
   };
   I.acciones.editarUsuario = el => {
-    const u = I.S.usuarios.get(el.dataset.v); const yo = u.id === I.user.uid;
+    const u = I.S.usuarios.get(el.dataset.v);
     const zs = [...I.S.zonas.values()].sort((a, b) => a.codigo - b.codigo); const sel = new Set(u.zonas || []);
     const m = I.modal(`<form class="stack" id="formUsu"><h2>${I.esc(u.nombre)} ${I.esc(u.inicial)}.</h2>
-      <div class="grid2"><label class="f"><span>Nombre</span><input type="text" name="nombre" maxlength="40" value="${I.esc(u.nombre)}" required></label>
-      <label class="f"><span>Inicial del apellido</span><input type="text" name="inicial" maxlength="3" value="${I.esc(u.inicial)}" required></label></div>
-      <div class="grid2"><label class="f"><span>Rol</span><select name="rol" ${yo ? 'disabled' : ''}><option value="operario" ${u.rol === 'operario' ? 'selected' : ''}>Operario</option><option value="oficina" ${u.rol === 'oficina' ? 'selected' : ''}>Oficina</option></select></label>
-      <label class="f"><span>Estado</span><select name="activo" ${yo ? 'disabled' : ''}><option value="1" ${u.activo || !u.activo ? 'selected' : ''}>Activo</option><option value="0" ${u.activo ? '' : ''}>Inactivo</option></select></label></div>
       <label class="row"><input type="checkbox" name="restr" ${u.almacenRestringido ? 'checked' : ''}> Puede registrar en el almacén restringido</label>
-      <div><span class="small muted">Zonas asignadas</span><div class="chips" style="max-height:220px;overflow:auto">${zs.map(z => `<label class="chip ${sel.has(z.codigo) ? 'on' : ''}"><input type="checkbox" class="hidden" name="z" value="${z.codigo}" ${sel.has(z.codigo) ? 'checked' : ''}>${z.codigo} · ${I.esc(z.nombre)}</label>`).join('')}</div></div>
+      <div><span class="small muted">Zonas asignadas</span><div class="chips" style="max-height:260px;overflow:auto">${zs.map(z => `<label class="chip ${sel.has(z.codigo) ? 'on' : ''}"><input type="checkbox" class="hidden" name="z" value="${z.codigo}" ${sel.has(z.codigo) ? 'checked' : ''}>${z.codigo} · ${I.esc(z.nombre)}</label>`).join('')}</div></div>
       <p class="small muted">Un operario puede tener como máximo 10 zonas asignadas a la vez.</p>
-      <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-r="0">Cancelar</button><button class="btn primary">${u.activo ? 'Guardar' : 'Activar'}</button></div></form>`);
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-r="0">Cancelar</button><button class="btn primary">Guardar</button></div></form>`);
     m.addEventListener('change', e => { const c = e.target.closest('.chip'); if (c) c.classList.toggle('on', e.target.checked); });
     m.addEventListener('click', e => { if (e.target.closest('[data-r="0"]')) I.cerrarModal(); });
     m.querySelector('form').addEventListener('submit', e => {
       e.preventDefault(); const f = e.target; const zonas = I.$$('input[name=z]:checked', f).map(x => Number(x.value));
       if (zonas.length > 10) return I.toast('Máximo 10 zonas por operario');
-      const datos = { nombre: f.nombre.value.trim().slice(0, 40), inicial: f.inicial.value.trim().slice(0, 3), zonas, almacenRestringido: f.restr.checked,
-                      rol: yo ? u.rol : f.rol.value, activo: yo ? true : f.activo.value === '1' };
-      I.db.doc(`usuarios/${u.id}`).update(datos).then(() => I.toast('Usuario guardado')).catch(er => I.toast('Error: ' + (er.code || er.message), 5000));
+      I.db.doc(`usuarios/${u.id}`).update({ zonas, almacenRestringido: f.restr.checked }).then(() => I.toast('Guardado')).catch(er => I.toast('Error: ' + (er.code || er.message), 5000));
       I.cerrarModal();
     });
   };
@@ -214,7 +204,8 @@
             <span class="row"><button type="button" class="btn small" data-act="almPunto" data-v="${a.id}">Fijar en el mapa</button><button type="button" class="btn small ghost" data-act="almEditar" data-v="${a.id}">Editar</button></span></div>`).join('')}
           <button type="button" class="btn ghost" data-act="almEditar" data-v="">+ Añadir almacén</button></div>
         <div class="card stack"><h2>Datos iniciales</h2><p class="small muted">Añade lo que falte de las 37 zonas, los dos almacenes (nave y almacén pequeño) y los datos del centro. No cambia nada de lo que ya hayas escrito o editado.</p>
-          <button type="button" class="btn ghost" data-act="cargarIniciales">Cargar datos iniciales</button></div></div>`;
+          <button type="button" class="btn ghost" data-act="cargarIniciales">Cargar datos iniciales</button></div>
+        ${I.formClave()}</div>`;
     }
   };
   document.addEventListener('submit', e => {

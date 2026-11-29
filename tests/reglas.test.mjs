@@ -8,14 +8,15 @@ let ok = 0, ko = 0;
 const t = async (name, p) => { try { await p; ok++; console.log('  ✓', name); } catch (e) { ko++; console.log('  ✗', name, '\n     ', e.message.split('\n')[0]); } };
 const ctx = (uid, email) => env.authenticatedContext(uid, { email: email || `${uid}@inv-monesterio.local` }).firestore();
 const anon = env.unauthenticatedContext().firestore();
-const ofi = ctx('ofi', 'oficina@inv-monesterio.local'), op1 = ctx('op1'), op2 = ctx('op2'), intr = ctx('intruso');
+const adm = ctx('adm', 'admin@inv-monesterio.local'), ofi = ctx('ofi', 'oficina@inv-monesterio.local'), op3 = ctx('op3'), op1 = ctx('op1'), op2 = ctx('op2'), intr = ctx('intruso');
 const ts = serverTimestamp;
-const ficha = (uid, extra = {}) => ({ tipo: 'via', cat: '2.2', elemento: 'Banco', cantidad: 1, unidad: 'ud', estado: 'bueno', obs: '', direccion: '', validacion: 'pendiente',
+const ficha = (uid, extra = {}) => ({ tipo: 'via', cat: '2.2', elemId: 'banco1', otro: false, otroTexto: '', elemento: 'Banco', cantidad: 1, unidad: 'ud', estado: 'bueno', obs: '', direccion: '', validacion: 'pendiente',
   lat: 38.08, lng: -6.27, precision: 8, zona: 21, manual: false, almacenId: '', ubicInterna: '', especie: null, miniatura: '', nFotos: 1,
   actualizadoEn: ts(), actualizadoPor: uid, codigo: 'INV-X', creadoPor: uid, creadoNombre: 'A B.', creadoEn: ts(), baja: false, comentarioOficina: '', devoluciones: 0, stockMin: 0, ...extra });
 
 console.log('Usuarios');
 await t('anónimo no lee nada', assertFails(getDoc(doc(anon, 'zonas/1'))));
+await t('administrador inicial crea su perfil', assertSucceeds(setDoc(doc(adm, 'usuarios/adm'), { nombre: 'Ángel', inicial: 'D', rol: 'admin', activo: true, zonas: [], almacenRestringido: false, creadoEn: ts() })));
 await t('oficina inicial crea su perfil', assertSucceeds(setDoc(doc(ofi, 'usuarios/ofi'), { nombre: 'Ángel', inicial: 'D', rol: 'oficina', activo: true, zonas: [], almacenRestringido: true, creadoEn: ts() })));
 await t('operario pide alta inactiva', assertSucceeds(setDoc(doc(op1, 'usuarios/op1'), { nombre: 'Ana', inicial: 'G', rol: 'operario', activo: false, zonas: [], almacenRestringido: false, creadoEn: ts() })));
 await t('operario NO puede darse alta activa', assertFails(setDoc(doc(op2, 'usuarios/op2'), { nombre: 'Luis', inicial: 'P', rol: 'operario', activo: true, zonas: [], almacenRestringido: false, creadoEn: ts() })));
@@ -23,9 +24,21 @@ await t('operario NO puede darse rol oficina', assertFails(setDoc(doc(op2, 'usua
 await t('operario2 pide alta', assertSucceeds(setDoc(doc(op2, 'usuarios/op2'), { nombre: 'Luis', inicial: 'P', rol: 'operario', activo: false, zonas: [], almacenRestringido: false, creadoEn: ts() })));
 await t('inactivo no lee zonas', assertFails(getDoc(doc(op1, 'zonas/21'))));
 await t('operario NO se activa a sí mismo', assertFails(updateDoc(doc(op1, 'usuarios/op1'), { activo: true })));
-await t('oficina activa op1 con zonas 21 y 22', assertSucceeds(updateDoc(doc(ofi, 'usuarios/op1'), { activo: true, zonas: [21, 22] })));
-await t('oficina activa op2 con zona 8', assertSucceeds(updateDoc(doc(ofi, 'usuarios/op2'), { activo: true, zonas: [8] })));
-await t('oficina NO se desactiva a sí misma', assertFails(updateDoc(doc(ofi, 'usuarios/ofi'), { activo: false })));
+await t('oficina NO activa cuentas', assertFails(updateDoc(doc(ofi, 'usuarios/op1'), { activo: true })));
+await t('administrador activa op1 y op2', assertSucceeds(Promise.all([updateDoc(doc(adm, 'usuarios/op1'), { activo: true }), updateDoc(doc(adm, 'usuarios/op2'), { activo: true })])));
+await t('oficina asigna zonas 21 y 22 a op1', assertSucceeds(updateDoc(doc(ofi, 'usuarios/op1'), { zonas: [21, 22] })));
+await t('oficina asigna zona 8 a op2', assertSucceeds(updateDoc(doc(ofi, 'usuarios/op2'), { zonas: [8] })));
+await t('oficina NO asigna más de 10 zonas', assertFails(updateDoc(doc(ofi, 'usuarios/op2'), { zonas: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] })));
+await t('oficina NO cambia roles', assertFails(updateDoc(doc(ofi, 'usuarios/op1'), { rol: 'oficina' })));
+await t('oficina NO cambia el nombre', assertFails(updateDoc(doc(ofi, 'usuarios/op1'), { nombre: 'Otra' })));
+await t('oficina NO crea cuentas', assertFails(setDoc(doc(ofi, 'usuarios/op3'), { nombre: 'Eva', inicial: 'R', usuario: 'operario03', rol: 'operario', activo: true, zonas: [], almacenRestringido: false, creadoEn: ts() })));
+await t('administrador crea cuenta activa', assertSucceeds(setDoc(doc(adm, 'usuarios/op3'), { nombre: 'Eva', inicial: 'R', usuario: 'operario03', rol: 'operario', activo: true, zonas: [], almacenRestringido: false, creadoEn: ts() })));
+await t('administrador NO crea perfiles con campos de más', assertFails(setDoc(doc(adm, 'usuarios/op4'), { nombre: 'Eva', inicial: 'R', usuario: 'x', rol: 'operario', activo: true, zonas: [], almacenRestringido: false, creadoEn: ts(), extra: 1 })));
+await t('administrador NO se desactiva a sí mismo', assertFails(updateDoc(doc(adm, 'usuarios/adm'), { activo: false })));
+await t('administrador NO se quita el rol', assertFails(updateDoc(doc(adm, 'usuarios/adm'), { rol: 'oficina' })));
+await t('administrador desactiva op3', assertSucceeds(updateDoc(doc(adm, 'usuarios/op3'), { activo: false })));
+await t('cuenta desactivada no lee zonas', assertFails(getDoc(doc(op3, 'zonas/21'))));
+await t('operario NO se hace administrador', assertFails(updateDoc(doc(op1, 'usuarios/op1'), { rol: 'admin' })));
 await t('operario NO lee perfil de otro', assertFails(getDoc(doc(op1, 'usuarios/op2'))));
 await t('intruso sin perfil no lee', assertFails(getDoc(doc(intr, 'zonas/21'))));
 
@@ -35,8 +48,19 @@ await t('oficina crea almacenes', assertSucceeds(Promise.all([setDoc(doc(ofi, 'a
 await t('operario lee zona', assertSucceeds(getDoc(doc(op1, 'zonas/21'))));
 await t('operario NO cambia zona', assertFails(updateDoc(doc(op1, 'zonas/21'), { nombre: 'x' })));
 
+console.log('Catálogo');
+const cat = (uid, extra = {}) => ({ cats: [{ c: '2', n: 'Mobiliario', baja: false, subs: [{ c: '2.2', n: 'Bancos', baja: false, elems: [{ id: 'banco1', n: 'Banco', unidad: 'ud', baja: false }] }] }], version: 1, actualizadoEn: ts(), actualizadoPor: uid, ...extra });
+await t('administrador guarda el catálogo', assertSucceeds(setDoc(doc(adm, 'catalogo/actual'), cat('adm'))));
+await t('oficina NO cambia el catálogo', assertFails(setDoc(doc(ofi, 'catalogo/actual'), cat('ofi'))));
+await t('operario NO cambia el catálogo', assertFails(setDoc(doc(op1, 'catalogo/actual'), cat('op1'))));
+await t('operario lee el catálogo', assertSucceeds(getDoc(doc(op1, 'catalogo/actual'))));
+await t('catálogo con campos de más rechazado', assertFails(setDoc(doc(adm, 'catalogo/actual'), cat('adm', { x: 1 }))));
+
 console.log('Fichas');
 await t('operario crea ficha en su zona', assertSucceeds(setDoc(doc(op1, 'fichas/f1'), ficha('op1'))));
+await t('ficha con «Otro» descrito', assertSucceeds(setDoc(doc(op1, 'fichas/o1'), ficha('op1', { elemId: '', otro: true, otroTexto: 'Papelera metálica verde', elemento: 'Otro: Papelera metálica verde' }))));
+await t('ficha con «Otro» sin describir rechazada', assertFails(setDoc(doc(op1, 'fichas/o2'), ficha('op1', { elemId: '', otro: true, otroTexto: '' }))));
+await t('ficha sin elemento ni «Otro» rechazada', assertFails(setDoc(doc(op1, 'fichas/o3'), ficha('op1', { elemId: '', otro: false }))));
 await t('operario NO crea ficha fuera de su zona', assertFails(setDoc(doc(op1, 'fichas/f2'), ficha('op1', { zona: 8 }))));
 await t('operario NO crea ficha a nombre de otro', assertFails(setDoc(doc(op1, 'fichas/f3'), ficha('op2'))));
 await t('operario NO crea ficha ya validada', assertFails(setDoc(doc(op1, 'fichas/f4'), ficha('op1', { validacion: 'validado' }))));
@@ -59,6 +83,13 @@ await t('operario NO resetea devoluciones', assertFails(updateDoc(doc(op1, 'fich
 await t('operario corrige ficha devuelta', assertSucceeds(updateDoc(doc(op1, 'fichas/f1'), { obs: 'corregida', validacion: 'pendiente', actualizadoEn: ts(), actualizadoPor: 'op1' })));
 await t('oficina valida', assertSucceeds(updateDoc(doc(ofi, 'fichas/f1'), { validacion: 'validado', validadoPor: 'ofi', validadoEn: ts(), actualizadoEn: ts(), actualizadoPor: 'ofi' })));
 await t('operario NO edita ficha validada', assertFails(updateDoc(doc(op1, 'fichas/f1'), { obs: 'x', validacion: 'pendiente', actualizadoEn: ts(), actualizadoPor: 'op1' })));
+const recl = (uid, extra = {}) => ({ cat: '2.5', elemId: 'pap1', otro: false, elemento: 'Papelera', reclasificadoPor: uid, reclasificadoEn: ts(), ...extra });
+await t('administrador lee todas las fichas', assertSucceeds(getDocs(collection(adm, 'fichas'))));
+await t('administrador lee fotos', assertSucceeds(getDoc(doc(adm, 'fichas/f6/fotos/a'))));
+await t('administrador reclasifica una ficha «Otro»', assertSucceeds(updateDoc(doc(adm, 'fichas/o1'), recl('adm'))));
+await t('administrador NO cambia la cantidad', assertFails(updateDoc(doc(adm, 'fichas/o1'), recl('adm', { cantidad: 9 }))));
+await t('administrador NO valida fichas', assertFails(updateDoc(doc(adm, 'fichas/o1'), recl('adm', { validacion: 'validado' }))));
+await t('oficina NO reclasifica como administrador', assertFails(updateDoc(doc(ofi, 'fichas/o1'), recl('ofi'))));
 await t('oficina NO borra (solo baja)', assertFails(deleteDoc(doc(ofi, 'fichas/f1'))));
 await t('ficha almacén normal', assertSucceeds(setDoc(doc(op1, 'fichas/a1'), ficha('op1', { tipo: 'almacen', cat: '6', elemento: 'Azada', lat: null, lng: null, precision: null, zona: null, almacenId: 'nave', ubicInterna: 'P1' }))));
 await t('almacén restringido sin permiso rechazado', assertFails(setDoc(doc(op1, 'fichas/a2'), ficha('op1', { tipo: 'almacen', cat: '6', lat: null, lng: null, precision: null, zona: null, almacenId: 'portugal', ubicInterna: 'P1' }))));

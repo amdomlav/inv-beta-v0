@@ -4,16 +4,17 @@
 (I => {
   I.views = {};          // nombre -> {titulo, render(params) -> html, after(params)}
   I.TABS_OPERARIO = [['inicio', 'Inicio'], ['nueva', 'Nueva ficha'], ['misfichas', 'Mis fichas'], ['mapa', 'Mapa'], ['almacen', 'Almacén'], ['parte', 'Parte']];
-  I.TABS_OFICINA = [['mapa', 'Mapa'], ['fichas', 'Fichas'], ['almacen', 'Almacén'], ['partes', 'Partes'], ['zonas', 'Zonas'], ['usuarios', 'Usuarios'], ['exportar', 'Exportar'], ['ajustes', 'Ajustes']];
+  I.TABS_OFICINA = [['mapa', 'Mapa'], ['fichas', 'Fichas'], ['almacen', 'Almacén'], ['partes', 'Partes'], ['zonas', 'Zonas'], ['usuarios', 'Operarios'], ['exportar', 'Exportar'], ['ajustes', 'Ajustes']];
+  I.TABS_ADMIN = [['cuentas', 'Cuentas'], ['catalogo', 'Catálogo'], ['porcatalogar', 'Por catalogar'], ['micuenta', 'Mi cuenta']];
 
   I.pintarTabs = () => {
-    const nav = I.$('#tabs'); const tabs = I.esOficina() ? I.TABS_OFICINA : I.TABS_OPERARIO;
+    const nav = I.$('#tabs'); const tabs = I.esAdmin() ? I.TABS_ADMIN : I.esOficina() ? I.TABS_OFICINA : I.TABS_OPERARIO;
     nav.innerHTML = tabs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${I.view === k ? 'on' : ''}">${t}</button>`).join('');
     nav.classList.remove('hidden');
   };
   I.pintarCabecera = () => {
     const who = I.$('#who');
-    who.innerHTML = I.perfil ? `${I.esc(I.perfil.nombre)} ${I.esc(I.perfil.inicial)}. · ${I.esOficina() ? 'Oficina' : 'Operario'}<br><button type="button" class="btn small" data-act="salir">Salir</button>` : '';
+    who.innerHTML = I.perfil ? `${I.esc(I.perfil.nombre)} ${I.esc(I.perfil.inicial)}. · ${I.ROLES[I.perfil.rol] || 'Operario'}<br><button type="button" class="btn small" data-act="salir">Salir</button>` : '';
     I.pintarSync();
   };
   I.pintarSync = () => {
