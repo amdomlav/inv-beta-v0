@@ -173,7 +173,7 @@
 
       <div class="card stack"><h2>4. Fotos</h2>
         <p class="small muted">Fotografía solo el objeto, sin personas, matrículas ni interiores de viviendas. Las fotos no se guardan en tu galería.</p>
-        <div class="fotos">${F.fotos.map((f, i) => `<div class="x"><img src="${f.data}" alt="Foto ${i + 1}"><button type="button" data-act="fBorrarFoto" data-i="${i}" aria-label="Quitar foto">×</button></div>`).join('')}</div>
+        <div class="fotos">${F.fotos.map((f, i) => `<div class="x"><img src="${f.data}" alt="Foto ${i + 1}"><button type="button" data-act="fBorrarFoto" data-i="${i}" aria-label="Quitar foto">×</button><button type="button" class="tap" data-act="fTaparFoto" data-i="${i}">Tapar</button></div>`).join('')}</div>
         ${F.fotos.length < MAX_FOTOS ? `<label class="btn"><input type="file" accept="image/*" capture="environment" id="inFoto" class="hidden">📷 Hacer foto (${F.fotos.length}/${MAX_FOTOS})</label>` : ''}
       </div>
 
@@ -249,6 +249,12 @@
   I.acciones.fUnidad = elegir('unidad');
   I.acciones.fEstado = elegir('estado');
   I.acciones.fAlm = elegir('almacenId');
+  I.acciones.fTaparFoto = async el => {
+    leerCampos(); const i = Number(el.dataset.i); const f = I.F.fotos[i]; if (!f) return;
+    const t = await I.taparFoto(f.data, 'Tapar zona de la foto'); if (!t || !t.cambiada || !I.F) return;
+    if (f.existente) I.F.fotosBorrar.push(f.id);
+    I.F.fotos[i] = { data: t.data, mini: await I.miniDe(t.data) }; repintar();
+  };
   I.acciones.fBorrarFoto = el => { leerCampos(); const [f] = I.F.fotos.splice(Number(el.dataset.i), 1); if (f && f.existente) I.F.fotosBorrar.push(f.id); repintar(); };
   I.acciones.fCancelar = () => { pararGPS(); I.F = null; I.go('misfichas'); };
   I.acciones.fSugerencia = el => {
@@ -261,7 +267,11 @@
     if (e.target.id !== 'inFoto' || !I.F) return;
     const file = e.target.files && e.target.files[0]; if (!file) return;
     leerCampos();
-    try { const r = await I.procesarFoto(file); I.F.fotos.push({ data: r.data, mini: r.mini }); repintar(); }
+    try {
+      const r = await I.procesarFoto(file); e.target.value = '';
+      const t = await I.taparFoto(r.data); if (!t) return;   // Cancelar: la foto no se guarda
+      I.F.fotos.push({ data: t.data, mini: t.cambiada ? await I.miniDe(t.data) : r.mini }); repintar();
+    }
     catch (err) { I.toast(err.message); }
   });
   let tGbif = null;
@@ -330,7 +340,7 @@
     if (F.id) b.update(ref, datos);
     else b.set(ref, { ...datos, codigo: 'INV-' + ref.id.slice(0, 6).toUpperCase(), creadoPor: uid, creadoNombre: `${I.perfil.nombre} ${I.perfil.inicial}.`, creadoEn: FV.serverTimestamp(), baja: false, comentarioOficina: '', devoluciones: 0, stockMin: 0 });
     F.fotosBorrar.forEach(id => b.delete(ref.collection('fotos').doc(id)));
-    F.fotos.filter(f => !f.existente).forEach((f, i) => b.set(ref.collection('fotos').doc(), { n: i, data: f.data }));
+    F.fotos.forEach((f, i) => { if (!f.existente) b.set(ref.collection('fotos').doc(), { n: i, data: f.data }); });
     b.commit().then(() => I.toast('Ficha enviada a la oficina')).catch(er => { console.error(er); I.toast('La oficina no ha aceptado la ficha: ' + (er.code || er.message), 6000); });
     I.toast(navigator.onLine ? 'Ficha guardada' : 'Ficha guardada en el móvil. Se enviará al recuperar la conexión.');
     const tipo = F.tipo, alm = F.almacenId; I.F = null;
@@ -377,9 +387,17 @@
     }
     I.db.collection(`fichas/${id}/fotos`).orderBy('n').get().then(s => {
       const box = m.querySelector('#detFotos'); if (!box || !s.size) return;
-      const fotos = s.docs.map(d => d.data().data);
+      const fotos = s.docs.map(d => d.data().data), ids = s.docs.map(d => d.id), ns = s.docs.map(d => d.data().n);
       box.innerHTML = fotos.map((src, i) => `<button type="button" class="fotoBtn" data-i="${i}" aria-label="Ver foto ${i + 1} en grande"><img src="${src}" alt="Foto ${i + 1}"></button>`).join('');
-      box.addEventListener('click', e => { const b = e.target.closest('.fotoBtn'); if (b) I.verFotos(fotos, Number(b.dataset.i), f.codigo); });
+      box.addEventListener('click', e => { const b = e.target.closest('.fotoBtn'); if (b) I.verFotos(fotos, Number(b.dataset.i), f.codigo, I.esOficina() ? taparOficina : null); });
+      // La oficina puede tapar una foto ya enviada: se sustituye por la versión tapada y la original se borra
+      const taparOficina = async (i, data) => {
+        const ref = I.db.doc(`fichas/${id}`), nueva = ref.collection('fotos').doc(), bt = I.db.batch();
+        bt.set(nueva, { n: ns[i], data }); bt.delete(ref.collection('fotos').doc(ids[i]));
+        if (i === 0) bt.update(ref, { miniatura: await I.miniDe(data), actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid });
+        try { await bt.commit(); ids[i] = nueva.id; const im = box.querySelectorAll('img')[i]; if (im) im.src = data; I.toast('Foto tapada y guardada'); return true; }
+        catch (er) { I.toast('No se ha podido guardar: ' + (er.code || er.message), 6000); return false; }
+      };
     }).catch(() => {});
 
     const upd = extra => I.db.doc(`fichas/${id}`).update({ ...extra, actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid })
