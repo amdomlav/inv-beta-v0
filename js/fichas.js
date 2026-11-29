@@ -106,7 +106,7 @@
       }
       return formHTML();
     },
-    after() { pintarGPS(); if (I.F.tipo === 'via' && !I.F.id) arrancarGPS(); },
+    after() { pintarGPS(); if (I.F.tipo === 'via' && !I.F.id) arrancarGPS(); if (I.cargarDetector) I.cargarDetector().catch(() => {}); },
     refresh() { /* el formulario no se repinta con datos nuevos para no perder lo escrito */ }
   };
 
@@ -172,9 +172,9 @@
       </div>`}
 
       <div class="card stack"><h2>4. Fotos</h2>
-        <p class="small muted">Fotografía solo el objeto, sin personas, matrículas ni interiores de viviendas. Las fotos no se guardan en tu galería.</p>
+        <p class="small muted">Fotografía el objeto. Las caras y matrículas que salgan se tapan solas; si se escapa alguna, usa «Tapar». No fotografíes el interior de viviendas. Las fotos no se guardan en tu galería.</p>
         <div class="fotos">${F.fotos.map((f, i) => `<div class="x"><img src="${f.data}" alt="Foto ${i + 1}"><button type="button" data-act="fBorrarFoto" data-i="${i}" aria-label="Quitar foto">×</button><button type="button" class="tap" data-act="fTaparFoto" data-i="${i}">Tapar</button></div>`).join('')}</div>
-        ${F.fotos.length < MAX_FOTOS ? `<label class="btn"><input type="file" accept="image/*" capture="environment" id="inFoto" class="hidden">📷 Hacer foto (${F.fotos.length}/${MAX_FOTOS})</label>` : ''}
+        ${F.procesando > 0 ? '<p class="note">Protegiendo la foto (tapando caras y matrículas)…</p>' : F.fotos.length < MAX_FOTOS ? `<label class="btn"><input type="file" accept="image/*" capture="environment" id="inFoto" class="hidden">📷 Hacer foto (${F.fotos.length}/${MAX_FOTOS})</label>` : ''}
       </div>
 
       <div class="card stack"><h2>5. Observaciones (opcional)</h2>
@@ -251,7 +251,7 @@
   I.acciones.fAlm = elegir('almacenId');
   I.acciones.fTaparFoto = async el => {
     leerCampos(); const i = Number(el.dataset.i); const f = I.F.fotos[i]; if (!f) return;
-    const t = await I.taparFoto(f.data, 'Tapar zona de la foto'); if (!t || !t.cambiada || !I.F) return;
+    const t = await I.taparFoto(f.data, 'Tapar a mano'); if (!t || !t.cambiada || !I.F) return;
     if (f.existente) I.F.fotosBorrar.push(f.id);
     I.F.fotos[i] = { data: t.data, mini: await I.miniDe(t.data) }; repintar();
   };
@@ -267,12 +267,30 @@
     if (e.target.id !== 'inFoto' || !I.F) return;
     const file = e.target.files && e.target.files[0]; if (!file) return;
     leerCampos();
+    const F = I.F; F.procesando = (F.procesando || 0) + 1; repintar();
     try {
       const r = await I.procesarFoto(file); e.target.value = '';
-      const t = await I.taparFoto(r.data); if (!t) return;   // Cancelar: la foto no se guarda
-      I.F.fotos.push({ data: t.data, mini: t.cambiada ? await I.miniDe(t.data) : r.mini }); repintar();
+      let foto = { data: r.data, mini: r.mini };
+      // Caras y matrículas se tapan solas, en el móvil, antes de guardar la foto
+      const tLento = setTimeout(() => I.toast('Preparando la protección de fotos (solo tarda la primera vez)…', 8000), 2500);
+      try {
+        const p = await I.protegerFoto(r.data); clearTimeout(tLento);
+        if (p.caras || p.matriculas) {
+          foto = { data: p.data, mini: await I.miniDe(p.data) };
+          const t = []; if (p.caras) t.push(`${p.caras} cara${p.caras > 1 ? 's' : ''}`); if (p.matriculas) t.push(`${p.matriculas} matrícula${p.matriculas > 1 ? 's' : ''}`);
+          I.toast('Tapado automáticamente: ' + t.join(' y '));
+        }
+      } catch (er) {
+        clearTimeout(tLento); console.warn('protección', er);
+        // Sin detector (por ejemplo, sin conexión la primera vez): la revisa el alumno a mano
+        const t = await I.taparFoto(r.data, 'Revisa la foto', 'No se ha podido tapar automáticamente. Tapa tú las caras y matrículas que se vean.');
+        if (!t) return;
+        if (t.cambiada) foto = { data: t.data, mini: await I.miniDe(t.data) };
+      }
+      if (I.F === F) { F.fotos.push(foto); }
     }
     catch (err) { I.toast(err.message); }
+    finally { F.procesando--; if (I.F === F) repintar(); }
   });
   let tGbif = null;
   document.addEventListener('input', e => {
@@ -305,7 +323,8 @@
     if (!F.elemento.trim()) err.push('Escribe qué elemento es.');
     if (!Number.isFinite(cantidad) || cantidad < 0) err.push('La cantidad no es válida.');
     if (!F.estado) err.push('Elige el estado.');
-    if (F.fotos.length < 1) err.push('Haz al menos una foto.');
+    if (F.procesando > 0) err.push('Espera un momento: se está protegiendo la foto.');
+    else if (F.fotos.length < 1) err.push('Haz al menos una foto.');
     if (F.tipo === 'via') {
       if (!F.gpsMejor) err.push('Falta la posición. Espera al GPS o marca el punto en el mapa.');
       else if (!F.manual && F.gpsMejor.precision > PRECISION_OK && Date.now() - F.gpsInicio < ESPERA_GPS && !F.id) err.push(`El GPS aún está afinando (precisión ${F.gpsMejor.precision} m). Espera unos segundos.`);
@@ -391,13 +410,21 @@
       box.innerHTML = fotos.map((src, i) => `<button type="button" class="fotoBtn" data-i="${i}" aria-label="Ver foto ${i + 1} en grande"><img src="${src}" alt="Foto ${i + 1}"></button>`).join('');
       box.addEventListener('click', e => { const b = e.target.closest('.fotoBtn'); if (b) I.verFotos(fotos, Number(b.dataset.i), f.codigo, I.esOficina() ? taparOficina : null); });
       // La oficina puede tapar una foto ya enviada: se sustituye por la versión tapada y la original se borra
-      const taparOficina = async (i, data) => {
+      const taparOficina = async (i, data, auto = false) => {
         const ref = I.db.doc(`fichas/${id}`), nueva = ref.collection('fotos').doc(), bt = I.db.batch();
         bt.set(nueva, { n: ns[i], data }); bt.delete(ref.collection('fotos').doc(ids[i]));
         if (i === 0) bt.update(ref, { miniatura: await I.miniDe(data), actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid });
-        try { await bt.commit(); ids[i] = nueva.id; const im = box.querySelectorAll('img')[i]; if (im) im.src = data; I.toast('Foto tapada y guardada'); return true; }
-        catch (er) { I.toast('No se ha podido guardar: ' + (er.code || er.message), 6000); return false; }
+        try { await bt.commit(); ids[i] = nueva.id; fotos[i] = data; const im = box.querySelectorAll('img')[i]; if (im) im.src = data; if (!auto) I.toast('Foto tapada y guardada'); return true; }
+        catch (er) { if (!auto) I.toast('No se ha podido guardar: ' + (er.code || er.message), 6000); return false; }
       };
+      // Fotos enviadas antes de la protección automática: la oficina las protege sola al abrir la ficha
+      if (I.esOficina() && I.protegerFoto) (async () => {
+        let n = 0;
+        for (let i = 0; i < fotos.length; i++) {
+          try { const p = await I.protegerFoto(fotos[i]); if ((p.caras || p.matriculas) && await taparOficina(i, p.data, true)) n++; } catch (er) { console.warn('protección', er); break; }
+        }
+        if (n) I.toast(`Se ha${n > 1 ? 'n' : ''} protegido automáticamente ${n} foto${n > 1 ? 's' : ''} de esta ficha`);
+      })();
     }).catch(() => {});
 
     const upd = extra => I.db.doc(`fichas/${id}`).update({ ...extra, actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid })

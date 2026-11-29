@@ -128,7 +128,7 @@ footer{max-width:1200px;margin:1rem auto 2rem;padding:0 1rem;font-size:.8rem;col
 .tapar-box{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%}
 .tapar-box canvas{max-width:100%;max-height:calc(100vh - 11rem);touch-action:none;cursor:crosshair;border-radius:6px}
 .fotos .x .tap{position:absolute;left:4px;bottom:4px;top:auto;right:auto;width:auto;height:auto;border:0;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font-size:.75rem;padding:.15rem .4rem;cursor:pointer}
-.visor-txt .ok{color:#8fd19e}.visor-txt .bad{color:#ffb4ab}
+.visor-txt .ok{color:#8fd19e}.visor-txt .bad{color:#ffb4ab;font-weight:600}
 .btn:disabled{opacity:.5;cursor:default}
 .visor .btn.ghost{color:#fff;border-color:#fff;background:transparent}
 .visor-txt{font-size:.9rem;line-height:1.35}
