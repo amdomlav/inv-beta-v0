@@ -377,7 +377,9 @@
     }
     I.db.collection(`fichas/${id}/fotos`).orderBy('n').get().then(s => {
       const box = m.querySelector('#detFotos'); if (!box || !s.size) return;
-      box.innerHTML = s.docs.map(d => `<a href="${d.data().data}" target="_blank" rel="noopener"><img src="${d.data().data}" alt="Foto"></a>`).join('');
+      const fotos = s.docs.map(d => d.data().data);
+      box.innerHTML = fotos.map((src, i) => `<button type="button" class="fotoBtn" data-i="${i}" aria-label="Ver foto ${i + 1} en grande"><img src="${src}" alt="Foto ${i + 1}"></button>`).join('');
+      box.addEventListener('click', e => { const b = e.target.closest('.fotoBtn'); if (b) I.verFotos(fotos, Number(b.dataset.i), f.codigo); });
     }).catch(() => {});
 
     const upd = extra => I.db.doc(`fichas/${id}`).update({ ...extra, actualizadoEn: I.FV.serverTimestamp(), actualizadoPor: I.user.uid })

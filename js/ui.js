@@ -77,6 +77,26 @@
     m.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const v = e.target.t.value.trim(); I._onCloseModal = null; I.cerrarModal(); res(v); });
   });
 
+  /* Visor de fotos a pantalla completa (los navegadores no abren imágenes data: en otra pestaña) */
+  I.verFotos = (fotos, i = 0, nombre = 'foto') => {
+    const v = document.createElement('div'); v.className = 'visor'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+    const pintar = () => {
+      v.innerHTML = `<img src="${fotos[i]}" alt="Foto ${i + 1} de ${fotos.length}">
+        <div class="visor-bar">
+          ${fotos.length > 1 ? `<button type="button" class="btn" data-v="ant" aria-label="Anterior">‹</button><span>${i + 1} / ${fotos.length}</span><button type="button" class="btn" data-v="sig" aria-label="Siguiente">›</button>` : ''}
+          <a class="btn" href="${fotos[i]}" download="${I.esc(nombre)}-${i + 1}.jpg">Descargar</a>
+          <button type="button" class="btn primary" data-v="cerrar">Cerrar</button></div>`;
+    };
+    const cerrar = () => { v.remove(); document.removeEventListener('keydown', tecla, true); };
+    const mover = d => { i = (i + d + fotos.length) % fotos.length; pintar(); };
+    const tecla = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } else if (e.key === 'ArrowRight') mover(1); else if (e.key === 'ArrowLeft') mover(-1); };
+    v.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { if (b.dataset.v === 'cerrar') cerrar(); else mover(b.dataset.v === 'sig' ? 1 : -1); } else if (e.target === v) cerrar(); });
+    let x0 = null; v.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    v.addEventListener('touchend', e => { if (x0 == null || fotos.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) mover(dx < 0 ? 1 : -1); x0 = null; });
+    document.addEventListener('keydown', tecla, true);
+    pintar(); document.body.appendChild(v);
+  };
+
   /* Mapas */
   // Evita errores de Leaflet cuando una animación termina después de cerrar el mapa (al cambiar de pestaña o refrescar datos)
   L.Map.include({ _getMapPanePos() { return this._mapPane ? L.DomUtil.getPosition(this._mapPane) : new L.Point(0, 0); } });
