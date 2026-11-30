@@ -201,6 +201,11 @@
       if (!I.F || I.F !== F || F.manual) return;
       F.gps = fix;
       if (!F.gpsMejor || fix.precision <= F.gpsMejor.precision) F.gpsMejor = fix;
+      // Si la zona está dibujada en el mapa, se propone sola
+      if (F.tipo === 'via' && (F.zona === '' || F.zona == null)) {
+        const z = I.zonaDePunto(fix.lat, fix.lng);
+        if (z != null && (I.esOficina() || (I.perfil.zonas || []).includes(z))) { F.zona = z; const sel = I.$('#formFicha [name=zona]'); if (sel) sel.value = String(z); }
+      }
       if (F.gpsMejor.precision <= 5) pararGPS();
       pintarGPS();
     }, err => { F.gpsError = err; pintarGPS(); });
