@@ -10,15 +10,20 @@
     return;
   }
 
-  const login = (msg = '') => pantalla(`<form class="login card stack" id="formLogin" autocomplete="on">
+  const login = (msg = '') => {
+    let info = '';
+    if (location.hash === '#inactividad') info = 'Se cerró la sesión tras 5 minutos sin usar la aplicación. Vuelve a entrar.';
+    return pantalla(`<form class="login card stack" id="formLogin" autocomplete="on">
       <div class="brand" style="font-size:1.3rem"><span class="dot"></span>INV <span class="muted small">Beta V0</span></div>
       <p class="muted">Inventario de vía pública y almacén · Ayuntamiento de Monesterio</p>
       ${msg ? `<div class="note bad">${I.esc(msg)}</div>` : ''}
+      ${info ? `<div class="note">${I.esc(info)}</div>` : ''}
       <label class="f"><span>Usuario</span><input type="text" name="u" required autocapitalize="none" autocomplete="username" placeholder="operario01"></label>
       <label class="f"><span>Contraseña</span><input type="password" name="p" required autocomplete="current-password"></label>
       <button class="btn primary block">Entrar</button>
       <p class="small muted">Las cuentas las entrega el administrador. Esta aplicación solo usa la cámara y la ubicación cuando haces una ficha, y al salir borra sus datos del móvil.</p>
     </form>`);
+  };
   document.addEventListener('submit', async e => {
     if (e.target.id === 'formLogin') {
       e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true;
@@ -48,7 +53,9 @@
   I.auth.onAuthStateChanged(u => {
     if (perfilUnsub) { perfilUnsub(); perfilUnsub = null; }
     I.parar(); I.user = u; I.perfil = null; arrancado = false; I.pintarCabecera();
+    if (I.inactividadReiniciar) I.inactividadReiniciar();
     if (!u) return login();
+    if (location.hash === '#inactividad') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
     pantalla('<p class="muted">Cargando…</p>');
     perfilUnsub = I.db.doc(`usuarios/${u.uid}`).onSnapshot(d => {
       // Se espera a que el servidor confirme el perfil: los permisos dependen de lo que tiene el servidor, no de la copia local.

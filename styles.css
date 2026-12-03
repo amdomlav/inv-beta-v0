@@ -141,3 +141,7 @@ footer{max-width:1200px;margin:1rem auto 2rem;padding:0 1rem;font-size:.8rem;col
 .dir{padding:.6rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:2.6rem}
 .sub{border-top:1px solid var(--line);padding-top:.5rem}
 .chips.elems .chip{padding:.55rem .8rem}
+/* Cierre por inactividad */
+.ina-aviso{position:fixed;left:.75rem;right:.75rem;top:.75rem;margin:0 auto;z-index:3000;max-width:520px;background:var(--ink);color:var(--surface);padding:.75rem 1rem;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.ina-bloqueo{position:fixed;inset:0;z-index:4000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:1rem}
+.ina-bloqueo .card{max-width:420px}
